@@ -41,7 +41,7 @@ def inject_alter_health_path():
     _, elbv2, _, _ = get_clients()
     print("[PANNE 2] Alteration du chemin de controle de sante de l'ALB...")
     tgs = elbv2.describe_target_groups()
-    matching = [tg for tg in tgs.get("TargetGroups", []) if "biblio-dev" in tg["TargetGroupName"]]
+    matching = [tg for tg in tgs.get("TargetGroups", []) if "cinetrekker-dev" in tg["TargetGroupName"]]
     if not matching:
         print("[FAIL] Target Group introuvable.")
         return
@@ -52,13 +52,13 @@ def inject_alter_health_path():
         HealthCheckPath="/erreur-panne-provoquee-404"
     )
     print(f"[OK] Panne injectee : HealthCheckPath modifie vers /erreur-panne-provoquee-404 sur {matching[0]['TargetGroupName']}.")
-    print("Symptome attendu : Toutes les cibles deviennent 'Unhealthy', l'alarme CloudWatch 'biblio-dev-alarm-unhealthy-hosts' se declenche, l'ALB renvoie 502/503.")
+    print("Symptome attendu : Toutes les cibles deviennent 'Unhealthy', l'alarme CloudWatch 'cinetrekker-dev-alarm-unhealthy-hosts' se declenche, l'ALB renvoie 502/503.")
 
 def inject_deregister_target():
     _, elbv2, _, _ = get_clients()
     print("[PANNE 3] Retrait manuel d'une instance du groupe cible ALB...")
     tgs = elbv2.describe_target_groups()
-    matching = [tg for tg in tgs.get("TargetGroups", []) if "biblio-dev" in tg["TargetGroupName"]]
+    matching = [tg for tg in tgs.get("TargetGroups", []) if "cinetrekker-dev" in tg["TargetGroupName"]]
     if not matching: return
     tg_arn = matching[0]["TargetGroupArn"]
 
@@ -81,7 +81,7 @@ def inject_cut_db_sg():
     ec2, _, _, _ = get_clients()
     print("[PANNE 4] Coupure d'acces reseau a la base RDS PostgreSQL...")
     sgs = ec2.describe_security_groups(
-        Filters=[{"Name": "group-name", "Values": ["biblio-dev-rds-sg"]}]
+        Filters=[{"Name": "group-name", "Values": ["cinetrekker-dev-rds-sg"]}]
     )
     if not sgs.get("SecurityGroups"):
         print("[FAIL] Security Group RDS introuvable.")
@@ -89,7 +89,7 @@ def inject_cut_db_sg():
 
     sg_id = sgs["SecurityGroups"][0]["GroupId"]
     try:
-        app_sgs = ec2.describe_security_groups(Filters=[{"Name": "group-name", "Values": ["biblio-dev-app-sg"]}])
+        app_sgs = ec2.describe_security_groups(Filters=[{"Name": "group-name", "Values": ["cinetrekker-dev-app-sg"]}])
         app_sg_id = app_sgs["SecurityGroups"][0]["GroupId"]
         ec2.revoke_security_group_ingress(
             GroupId=sg_id,
@@ -100,7 +100,7 @@ def inject_cut_db_sg():
                 "UserIdGroupPairs": [{"GroupId": app_sg_id}]
             }]
         )
-        print("[OK] Panne injectee : Regle d'acces PostgreSQL (5432) revoquee sur biblio-dev-rds-sg.")
+        print("[OK] Panne injectee : Regle d'acces PostgreSQL (5432) revoquee sur cinetrekker-dev-rds-sg.")
         print("Symptome attendu : L'application ne peut plus joindre la DB, la route /health renvoie 503 DOWN, statut 'UNREACHABLE'.")
     except Exception as e:
         print(f"Erreur injection : {e}")

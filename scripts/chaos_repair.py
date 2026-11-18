@@ -21,7 +21,7 @@ def repair_health_path():
     _, elbv2, _, _ = get_clients()
     print("[REPARATION] Restauration du chemin de sante de l'ALB...")
     tgs = elbv2.describe_target_groups()
-    matching = [tg for tg in tgs.get("TargetGroups", []) if "biblio-dev" in tg["TargetGroupName"]]
+    matching = [tg for tg in tgs.get("TargetGroups", []) if "cinetrekker-dev" in tg["TargetGroupName"]]
     if not matching: return
     tg_arn = matching[0]["TargetGroupArn"]
 
@@ -34,8 +34,8 @@ def repair_health_path():
 def repair_cut_db_sg():
     ec2, _, _, _ = get_clients()
     print("[REPARATION] Restauration de la regle d'acces reseau RDS...")
-    rds_sgs = ec2.describe_security_groups(Filters=[{"Name": "group-name", "Values": ["biblio-dev-rds-sg"]}])
-    app_sgs = ec2.describe_security_groups(Filters=[{"Name": "group-name", "Values": ["biblio-dev-app-sg"]}])
+    rds_sgs = ec2.describe_security_groups(Filters=[{"Name": "group-name", "Values": ["cinetrekker-dev-rds-sg"]}])
+    app_sgs = ec2.describe_security_groups(Filters=[{"Name": "group-name", "Values": ["cinetrekker-dev-app-sg"]}])
     if not rds_sgs.get("SecurityGroups") or not app_sgs.get("SecurityGroups"):
         print("[FAIL] SGs introuvables.")
         return

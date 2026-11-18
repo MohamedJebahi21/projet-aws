@@ -51,16 +51,16 @@ resource "aws_s3_object" "db_secret" {
   ]
 }
 
-# 4. Téléversement de l'artefact applicatif JAR dans S3
+# 4. Téléversement de l'archive applicative CineTrekker dans S3
 resource "aws_s3_object" "app_jar" {
   bucket                 = var.bucket_name
-  key                    = "app/bibliotheque-app.jar"
-  source                 = "${path.root}/../../../app/target/bibliotheque-app.jar"
+  key                    = "app/cinetrekker.tar.gz"
+  source                 = "${path.root}/../../../app/cinetrekker.tar.gz"
   server_side_encryption = "AES256"
-  etag                   = fileexists("${path.root}/../../../app/target/bibliotheque-app.jar") ? filemd5("${path.root}/../../../app/target/bibliotheque-app.jar") : null
+  etag                   = fileexists("${path.root}/../../../app/cinetrekker.tar.gz") ? filemd5("${path.root}/../../../app/cinetrekker.tar.gz") : null
 
   tags = merge(var.tags, {
-    Name = "${var.prefix}-app-jar-artifact"
+    Name = "${var.prefix}-cinetrekker-package"
   })
 
   depends_on = [

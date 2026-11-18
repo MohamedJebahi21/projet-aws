@@ -16,7 +16,7 @@ variable "rds_security_group_id" {
 variable "db_name" {
   description = "Nom initial de la base de données relationnelle"
   type        = string
-  default     = "library"
+  default     = "cinetrekker"
 }
 
 variable "db_username" {

@@ -1,33 +1,34 @@
-# 🏛️ Bibliothèque Universitaire — Infrastructure Cloud AWS 3-Tiers
-**Projet de Déploiement d'infrastructure (ING-4-CIM) — Région `us-east-1`**
+# 🎬 CineTrekker — Infrastructure Cloud AWS 3-Tiers
+**Plateforme de Découverte de Films & Séries — Déploiement Cloud Résilient (us-east-1)**
 
 [![Terraform](https://img.shields.io/badge/IaC-Terraform_v1.9+-623CE4?logo=terraform)](https://www.terraform.io/)
 [![AWS](https://img.shields.io/badge/Cloud-AWS_FreeTier-FF9900?logo=amazon-aws)](https://aws.amazon.com/)
-[![Java](https://img.shields.io/badge/Backend-Java_17_Javalin-ED8B00?logo=openjdk)](https://javalin.io/)
+[![React](https://img.shields.io/badge/Frontend-React_19_Vite-61DAFB?logo=react)](https://react.dev/)
+[![NodeJS](https://img.shields.io/badge/Runtime-Node.js_20-339933?logo=node.js)](https://nodejs.org/)
 [![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL_15-4169E1?logo=postgresql)](https://www.postgresql.org/)
 
 ---
 
 ## 📋 Présentation du Projet
-Ce projet déploie une **infrastructure web 3-tiers hautement disponible, résiliente et supervisée** sur Amazon Web Services (AWS), entièrement décrite en Infrastructure as Code (Terraform) et optimisée pour respecter les contraintes strictes d'un compte gratuit **AWS Academy Learner Lab** (crédit de 50 USD, rôles imposés, région `us-east-1`).
+Ce projet déploie une **infrastructure web 3-tiers hautement disponible, résiliente et supervisée** sur Amazon Web Services (AWS), entièrement décrite en Infrastructure as Code (Terraform) et optimisée pour respecter les contraintes strictes d'un compte **AWS Academy Learner Lab** (crédit de 50 USD, rôles imposés, région `us-east-1`).
 
-L'application servant de charge de travail est une plateforme de gestion de bibliothèque universitaire (gestion du catalogue de livres, inscription des adhérents, enregistrement des emprunts et retours, calcul des pénalités de retard, génération de reçus PDF archivés dans Amazon S3).
+L'application servant de charge de travail est **CineTrekker**, une plateforme web moderne (React 19 / TypeScript / Vite / Node.js) dédiée à l'exploration de films, séries, bandes-annonces, listes personnalisées et recommandations intelligentes.
 
 ---
 
 ## 🏛️ Architecture Technique 3-Tiers
 
 ```
-[ Internet ]
+[ Internet / Utilisateurs ]
      │
      ▼ (Port 80 HTTP)
 [ Application Load Balancer (ALB) ] (Sous-réseaux Publics 1a & 1b)
      │
      ▼ (Port 8080 HTTP via alb-sg)
-[ Auto Scaling Group EC2 (t3.micro) ] (Sous-réseaux Privés 1a & 1b)
+[ Auto Scaling Group EC2 (t3.micro) ] (Sous-réseaux Privés 1a & 1b - CineTrekker Node.js)
      │
      ├──► [ Amazon RDS PostgreSQL 15 ] (Sous-réseaux Privés DB 1a & 1b via app-sg:5432)
-     ├──► [ Amazon S3 Gateway Endpoint ] (Reçus PDF, artefacts, secret DB - 100% Gratuit)
+     ├──► [ Amazon S3 Gateway Endpoint ] (Artefacts cinetrekker.tar.gz, secret DB - 100% Gratuit)
      └──► [ Instance NAT t3.micro ] (Accès sortant économique vers Internet)
 ```
 
@@ -35,16 +36,20 @@ L'application servant de charge de travail est une plateforme de gestion de bibl
 
 ## 📂 Structure du Dépôt
 
-Conformément à la structure imposée par le cahier des charges :
+Conformément à la structure normalisée du projet :
 
 ```
 .
-├── .gitignore                    # Exclusion stricte des identifiants, états et fichiers sensibles
+├── 1-DEPLOYER-PROJET-AWS.lnk     # Raccourci Bureau 1-Clic : Déploiement complet CineTrekker
+├── 2-DETRUIRE-PROJET-AWS.lnk     # Raccourci Bureau 1-Clic : Destruction totale ($0.00)
+├── LANCER_DEPLOY_AWS.bat         # Batch Windows de lancement déploiement
+├── LANCER_DESTROY_AWS.bat        # Batch Windows de destruction propre
 ├── README.md                     # Documentation d'exploitation et guide de démarrage
-├── app/                          # Charge de travail applicative
-│   ├── Dockerfile                # Image conteneur multi-étapes légère
-│   ├── pom.xml                   # Dépendances Maven (Javalin, PostgreSQL, PDFBox, AWS SDK)
-│   └── src/                      # Code source Java 17 et interface web
+├── app/                          # Charge de travail applicative CineTrekker
+│   ├── dist/                     # Bundle React 19 / Vite optimisé
+│   ├── server.js                 # Serveur HTTP Node.js natif (port 8080, /health)
+│   ├── cinetrekker.tar.gz        # Archive livrable déployée sur les instances EC2
+│   └── src/                      # Code source TypeScript / React
 ├── infra/                        # Code Infrastructure as Code (Terraform)
 │   ├── environments/dev/         # Orchestration de l'environnement dev (main.tf, outputs.tf)
 │   └── modules/                  # Modules Terraform réutilisables
@@ -109,9 +114,9 @@ Pour déployer l'intégralité de l'infrastructure et de l'application depuis z�
   ```
 
 Le script :
-1. Compile le package applicatif `app/target/bibliotheque-app.jar` avec Maven.
+1. Construit le bundle frontend React avec Vite (`app/dist/`) et assemble le package `app/cinetrekker.tar.gz`.
 2. Initialise et applique le code Terraform (`infra/environments/dev`).
-3. Téléverse l'artefact et le secret chiffré dans Amazon S3.
+3. Téléverse l'artefact `cinetrekker.tar.gz` et le secret chiffré dans Amazon S3.
 4. Lance l'ALB et l'Auto Scaling Group sur 2 zones de disponibilité.
 5. Chronomètre la durée totale (< 15 minutes) et affiche l'URL publique de l'ALB.
 

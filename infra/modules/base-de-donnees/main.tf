@@ -47,8 +47,8 @@ resource "aws_db_instance" "postgres" {
   maintenance_window        = "Mon:04:30-Mon:05:30"
   auto_minor_version_upgrade = true
 
-  # Décision d'architecture justifiée : Multi-AZ désactivé pour respecter le budget de 50$
-  multi_az = false
+  # Décision d'architecture : Multi-AZ activé (Primary en us-east-1a + Standby synchrone en us-east-1b avec failover automatique)
+  multi_az = true
 
   # Destruction propre en fin de séance / démonstration
   skip_final_snapshot = true

@@ -13,8 +13,8 @@ Ce qu'il faut dire à l'oral :
 d'infrastructure cloud sur Amazon Web Services.
 
 L'objet évalué aujourd'hui est l'INFRASTRUCTURE, et non la complexité métier
-de l'application. Notre charge de travail est une application de gestion de
-bibliothèque universitaire que nous avons conçue pour être multi-composants,
+de l'application. Notre charge de travail est la plateforme web CineTrekker
+(React 19 / TypeScript / Vite / Node.js) que nous avons conçue pour être multi-composants,
 stateless et déployée sur une architecture web 3-tiers résiliente.
 
 Toutes les contraintes imposées par le module ont été respectées :
@@ -112,7 +112,7 @@ Mesure prouvée : Remplacement complet en 2 min 45 s (< 5 min contractuel).
 5. DÉMONSTRATION EN DIRECT N°3 : SUPERVISION CLOUDWATCH & ALARMES (2 MINUTES)
 --------------------------------------------------------------------------------
 Actions à réaliser :
-1. Ouvrir la console AWS -> CloudWatch -> Dashboards -> 'biblio-dev-supervision-dashboard'.
+1. Ouvrir la console AWS -> CloudWatch -> Dashboards -> 'cinetrekker-dev-supervision-dashboard'.
 2. Montrer les 4 graphiques clés :
    - Cibles saines vs non saines (HealthyHostCount).
    - Utilisation CPU de l'Auto Scaling Group.
@@ -120,8 +120,8 @@ Actions à réaliser :
    - Nombre de connexions actives à la base RDS PostgreSQL.
 
 3. Montrer les Alarmes CloudWatch :
-   - Alarme 1 : biblio-dev-alarm-unhealthy-hosts (déclenchée si cible défaillante).
-   - Alarme 2 : biblio-dev-alarm-high-cpu (déclenchée si charge CPU > 70%).
+   - Alarme 1 : cinetrekker-dev-alarm-unhealthy-hosts (déclenchée si cible défaillante).
+   - Alarme 2 : cinetrekker-dev-alarm-high-cpu (déclenchée si charge CPU > 70%).
 
 4. Démonstration de détection d'incident (Semaine 13) :
    - "Si un incident survient, nous n'avons pas besoin de lire le code : le tableau

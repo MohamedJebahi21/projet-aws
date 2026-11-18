@@ -22,3 +22,23 @@ Conformément à la règle d'exploitation du projet (§3.1), toute ressource fac
 * **Consommation totale** : **~0,15 USD** (< 1% du budget alloué)
 * **Objectif cible contractuel** : Moins de 35,00 USD consommés sur la totalité du semestre (Respecté avec une marge de > 70%).
 | 2026-10-10 15:01 | Destruction | Complete et propre | Credit preserve |
+| 2026-10-10 15:12 | Destruction | Complete et propre | Credit preserve |
+| 2026-10-10 16:12 | Destruction | Complete et propre | Credit preserve |
+| 2026-10-10 16:25 | Destruction | Complete et propre | Credit preserve |
+| 2026-10-10 16:34 | Destruction | Complete et propre | Credit preserve |
+| 2026-10-10 16:38 | Destruction | Complete et propre | Credit preserve |
+| 2026-10-19 22:20 | Reconstruction | Reussie (9 m 41 s) | Ancienne version migree |
+| 2026-10-19 22:38 | Destruction | Reussie (4 m 21 s) | Credit preserve |
+| 2026-10-19 22:51 | Reconstruction | Reussie (9 m 3 s) | http://cinetrekker-dev-alb-2125156447.us-east-1.elb.amazonaws.com |
+| 2026-10-19 23:15 | Destruction | Reussie (4 m 16 s) | Credit preserve |
+| 2026-10-19 23:21 | Reconstruction | Reussie (9 m 18 s) | http://cinetrekker-dev-alb-399643046.us-east-1.elb.amazonaws.com |
+| 2026-10-19 23:31 | Destruction | Reussie (4 m 21 s) | Credit preserve |
+| 2026-11-18 14:04 | Reconstruction | Reussie (19 m 58 s) | http://cinetrekker-dev-alb-2015660862.us-east-1.elb.amazonaws.com |
+| 2026-11-18 14:48 | Destruction | Reussie (11 m 50 s) | Credit preserve |
+| 2026-11-18 16:20 | Reconstruction | Reussie (18 m 8 s) | http://cinetrekker-dev-alb-1866094766.us-east-1.elb.amazonaws.com |
+| 2026-11-18 17:06 | Destruction | Reussie (6 m 21 s) | Credit preserve |
+| 2026-11-18 17:19 | Reconstruction | Reussie (18 m 32 s) | http://cinetrekker-dev-alb-1371736066.us-east-1.elb.amazonaws.com |
+| 2026-11-18 17:52 | Destruction | Reussie (7 m 35 s) | Credit preserve |
+| 2026-11-18 18:15 | Reconstruction | Reussie (19 m 14 s) | http://cinetrekker-dev-alb-146834052.us-east-1.elb.amazonaws.com |
+| 2026-11-18 19:00 | Reconstruction | Reussie (0 m 34 s) | http://cinetrekker-dev-alb-146834052.us-east-1.elb.amazonaws.com |
+| 2026-11-18 19:17 | Destruction | Reussie (7 m 3 s) | Credit preserve |

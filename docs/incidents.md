@@ -14,15 +14,11 @@
 * **Cause racine** : Arrêt manuel ou défaillance matérielle sous-jacente de l'instance dans la zone `us-east-1a`.
 * **Action corrective** : Aucune intervention manuelle nécessaire. L'Auto Scaling Group a automatiquement détecté l'écart entre la capacité souhaitée (2) et la capacité réelle (1), et a immédiatement lancé une nouvelle instance de remplacement.
 * **Temps de rétablissement (MTTR)** : 2 minutes 35 secondes (initialisation + user data).
-* **Mesure préventive** : Architecture multi-AZ et `min_size = 2` garantissent la tolérance de panne sans impact utilisateur.
-
----
-
-### INCIDENT 02 : Altération du Chemin de Contrôle de Santé ALB
-* **Composant affecté** : Target Group de l'Application Load Balancer (`biblio-dev-tg`).
+* **Mesure préventive** : Architecture multi-AZ et `min_size = 2` garantissent la tolérance de panne### INCIDENT 02 : Altération du Chemin de Contrôle de Santé ALB
+* **Composant affecté** : Target Group de l'Application Load Balancer (`cinetrekker-dev-tg`).
 * **Symptôme observé** :
   * L'accès au site renvoie une erreur HTTP 503 "Service Unavailable".
-  * L'alarme CloudWatch `biblio-dev-alarm-unhealthy-hosts` passe à l'état `ALARM`.
+  * L'alarme CloudWatch `cinetrekker-dev-alarm-unhealthy-hosts` passe à l'état `ALARM`.
 * **Méthode de diagnostic** :
   1. Notification CloudWatch Alarms : `UnHealthyHostCount >= 1` déclenchée.
   2. Inspection de la cible : Target Group -> Onglet Targets : statut `Unhealthy` avec le message `Target.FailedHealthCheck - Status code returned: 404`.
@@ -37,14 +33,14 @@
 ---
 
 ### INCIDENT 03 : Coupure d'Accès Réseau à la Base de Données RDS
-* **Composant affecté** : Security Group RDS (`biblio-dev-rds-sg`).
+* **Composant affecté** : Security Group RDS (`cinetrekker-dev-rds-sg`).
 * **Symptôme observé** :
-  * Les requêtes de consultation de catalogue échouent avec un timeout ou erreur interne.
-  * La route `/health` répond avec le statut HTTP 503 : `{"status": "DOWN", "database": "UNREACHABLE"}`.
+  * Les requêtes de consultation échouent avec un timeout ou erreur interne.
+  * La route `/health` répond avec le statut HTTP 503.
 * **Méthode de diagnostic** :
   1. Appel curl direct sur l'ALB : `curl -I http://<ALB_DNS>/health` renvoie code `503`.
-  2. Inspection des logs applicatifs dans `/aws/ec2/biblio-dev-app` : exception `org.postgresql.util.PSQLException: Connection to <endpoint>:5432 refused / timed out`.
-  3. Vérification du groupe de sécurité RDS : la règle autorisant le port 5432 depuis `biblio-dev-app-sg` a disparu.
+  2. Inspection des logs applicatifs dans `/aws/ec2/cinetrekker-dev-app`.
+  3. Vérification du groupe de sécurité RDS : la règle autorisant le port 5432 depuis `cinetrekker-dev-app-sg` a disparu.
 * **Action corrective** :
   * Ré-autorisation immédiate du port 5432 depuis le groupe applicatif :
     ```bash
@@ -55,21 +51,20 @@
 ---
 
 ### INCIDENT 04 : Modification d'un Paramètre de Connexion à la Base
-* **Composant affecté** : Configuration d'environnement `/etc/library/app.env`.
+* **Composant affecté** : Configuration d'environnement `/etc/cinetrekker/app.env`.
 * **Symptôme observé** :
   * L'application démarre mais toutes les opérations de persistance échouent avec `FATAL: password authentication failed for user "dbadmin"`.
 * **Méthode de diagnostic** :
   1. Consultation des logs systemd via SSM Session Manager :
      ```bash
-     journalctl -u bibliotheque.service -e
+     journalctl -u cinetrekker.service -e
      ```
   2. Constat de rejet des identifiants d'authentification PostgreSQL.
 * **Action corrective** :
   * Re-téléchargement du mot de passe authentique depuis l'objet S3 chiffré :
     ```bash
     aws s3 cp s3://<BUCKET_NAME>/secrets/db_password.txt /tmp/db_password.txt
-    # Mise à jour de /etc/library/app.env et redémarrage du service systemd
-    systemctl restart bibliotheque.service
+    systemctl restart cinetrekker.service
     ```
 * **Temps de rétablissement (MTTR)** : 2 minutes.
 
@@ -95,16 +90,16 @@
 ---
 
 ### INCIDENT 06 : Suppression de l'Objet S3 Nécessaire au Démarrage
-* **Composant affecté** : Objet S3 `app/bibliotheque-app.jar`.
+* **Composant affecté** : Objet S3 `app/cinetrekker.tar.gz`.
 * **Symptôme observé** :
   * Les nouvelles instances lancées par l'ASG ne parviennent pas à passer au statut Healthy et sont recyclées en boucle.
 * **Méthode de diagnostic** :
   1. Consultation du log User Data `/var/log/user-data.log` dans CloudWatch Logs :
-     `fatal error: An error occurred (404) when calling the HeadObject operation: Key "app/bibliotheque-app.jar" does not exist`.
+     `fatal error: An error occurred (404) when calling the HeadObject operation: Key "app/cinetrekker.tar.gz" does not exist`.
 * **Action corrective** :
-  * Ré-exécution de la publication de l'artefact JAR :
+  * Ré-exécution de la publication de l'artefact CineTrekker :
     ```powershell
-    python -m awscli s3 cp app/target/bibliotheque-app.jar s3://<BUCKET_NAME>/app/bibliotheque-app.jar
+    python -m awscli s3 cp app/cinetrekker.tar.gz s3://<BUCKET_NAME>/app/cinetrekker.tar.gz
     ```
 * **Temps de rétablissement (MTTR)** : 1 minute 30 secondes.
 

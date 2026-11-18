@@ -23,6 +23,12 @@ variable "db_instance_id" {
   type        = string
 }
 
+variable "scale_out_policy_arn" {
+  description = "ARN de la politique de Scale-Out pour déclencher l'ajout d'instances"
+  type        = string
+  default     = ""
+}
+
 variable "tags" {
   description = "Étiquettes par défaut"
   type        = map(string)

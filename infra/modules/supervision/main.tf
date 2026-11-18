@@ -37,26 +37,53 @@ resource "aws_cloudwatch_metric_alarm" "unhealthy_targets" {
   })
 }
 
-# 3. Alarme 2 : Utilisation CPU Élevée sur l'ASG (> 70%)
-# Déclenchable lors du test de charge (Livrable 7)
+# 3. Alarme 2 : Utilisation CPU Élevée sur l'ASG (> 10%)
+# Déclenche l'ajout automatique d'une 3ème instance EC2 (Auto Scaling Scale-Out)
 resource "aws_cloudwatch_metric_alarm" "high_cpu" {
   alarm_name          = "${var.prefix}-alarm-high-cpu"
   comparison_operator = "GreaterThanThreshold"
-  evaluation_periods  = 2
+  evaluation_periods  = 1
   metric_name         = "CPUUtilization"
   namespace           = "AWS/EC2"
   period              = 60
   statistic           = "Average"
-  threshold           = 70
-  alarm_description   = "Alerte : La charge CPU moyenne du groupe Auto Scaling depasse 70%"
+  threshold           = 10
+  alarm_description   = "Alerte : La charge CPU moyenne du groupe Auto Scaling depasse le seuil actif"
   treat_missing_data  = "notBreaching"
 
   dimensions = {
     AutoScalingGroupName = var.asg_name
   }
 
+  alarm_actions = var.scale_out_policy_arn != "" ? [var.scale_out_policy_arn] : []
+
   tags = merge(var.tags, {
     Name = "${var.prefix}-alarm-high-cpu"
+  })
+}
+
+# 3b. Alarme 3 : Trafic Élevé sur l'ALB (> 100 requêtes / min)
+# Déclenche immédiatement l'Auto Scaling en moins de 60 secondes lors d'un test de charge
+resource "aws_cloudwatch_metric_alarm" "high_traffic" {
+  alarm_name          = "${var.prefix}-alarm-high-traffic"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 1
+  metric_name         = "RequestCount"
+  namespace           = "AWS/ApplicationELB"
+  period              = 60
+  statistic           = "Sum"
+  threshold           = 100
+  alarm_description   = "Alerte : Trafic eleve sur l'ALB (> 100 requetes/min), declenchement immediat de l'Auto Scaling"
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    LoadBalancer = var.alb_arn_suffix
+  }
+
+  alarm_actions = var.scale_out_policy_arn != "" ? [var.scale_out_policy_arn] : []
+
+  tags = merge(var.tags, {
+    Name = "${var.prefix}-alarm-high-traffic"
   })
 }
 

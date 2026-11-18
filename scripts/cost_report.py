@@ -12,11 +12,13 @@ from datetime import datetime
 RATES = {
     "ec2_t3_micro": 0.0104,    # USD par heure
     "rds_db_t3_micro": 0.0180, # USD par heure (PostgreSQL Single-AZ)
+    "rds_db_t3_micro_multi_az": 0.0360, # USD par heure (PostgreSQL Multi-AZ)
     "alb_hourly": 0.0225,      # USD par heure
+    "nat_gw_hourly": 0.0450,   # USD par heure (AWS Managed NAT Gateway)
     "ebs_gp3_per_gb_mo": 0.080 # USD par Go par mois (~0.00011 USD/Go-h)
 }
 
-def analyze_costs(prefix="biblio-dev"):
+def analyze_costs(prefix="cinetrekker-dev"):
     session = boto3.session.Session(region_name="us-east-1")
     ec2 = session.client("ec2")
     rds = session.client("rds")
@@ -69,14 +71,34 @@ def analyze_costs(prefix="biblio-dev"):
         db for db in rds_resp.get("DBInstances", [])
         if prefix in db["DBInstanceIdentifier"] and db["DBInstanceStatus"] == "available"
     ]
-    rds_cost = len(matching_dbs) * RATES["rds_db_t3_micro"]
+    rds_cost = sum(
+        RATES["rds_db_t3_micro_multi_az"] if db.get("MultiAZ") else RATES["rds_db_t3_micro"]
+        for db in matching_dbs
+    )
     hourly_total += rds_cost
     print(f"[-] Bases de données RDS actives : {len(matching_dbs)}")
     for db in matching_dbs:
-        print(f"    * {db['DBInstanceIdentifier']} ({db['DBInstanceClass']}, Multi-AZ: {db['MultiAZ']})")
+        print(f"    * {db['DBInstanceIdentifier']} ({db['DBInstanceClass']}, Multi-AZ: {db.get('MultiAZ', False)})")
     print(f"    Sous-total RDS : {rds_cost:.4f} USD/h\n")
 
-    # 4. Synthèse et projection
+    # 4. Analyse NAT Gateway
+    nat_resp = ec2.describe_nat_gateways(
+        Filters=[
+            {"Name": "state", "Values": ["available"]}
+        ]
+    )
+    matching_nat_gws = [
+        gw for gw in nat_resp.get("NatGateways", [])
+        if any(prefix in t.get("Value", "") for t in gw.get("Tags", []))
+    ]
+    nat_gw_cost = len(matching_nat_gws) * RATES["nat_gw_hourly"]
+    hourly_total += nat_gw_cost
+    print(f"[-] Passerelles NAT Gateway actives : {len(matching_nat_gws)}")
+    for gw in matching_nat_gws:
+        print(f"    * {gw['NatGatewayId']} (Subnet: {gw['SubnetId']}, EIP: {gw.get('NatGatewayAddresses', [{}])[0].get('PublicIp', 'N/A')})")
+    print(f"    Sous-total NAT Gateway : {nat_gw_cost:.4f} USD/h\n")
+
+    # 5. Synthèse et projection
     print("==========================================================")
     print(f"TOTAL HORAIRE EN FONCTIONNEMENT : {hourly_total:.4f} USD / heure")
     print("==========================================================")
@@ -91,5 +113,5 @@ def analyze_costs(prefix="biblio-dev"):
         print("[OK] Aucune ressource facturée active. Votre budget est securise.")
 
 if __name__ == "__main__":
-    prefix = sys.argv[1] if len(sys.argv) > 1 else "biblio-dev"
+    prefix = sys.argv[1] if len(sys.argv) > 1 else "cinetrekker-dev"
     analyze_costs(prefix)

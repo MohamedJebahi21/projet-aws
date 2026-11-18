@@ -10,25 +10,47 @@
 $ErrorActionPreference = "Stop"
 $StartTime = Get-Date
 
+# Chemin explicite vers Python (AWS CLI installée via pip, pas d'assoc .py nécessaire)
+$PythonExe = "C:\Users\user\AppData\Local\Programs\Python\Python312\python.exe"
+function Invoke-AwsCli {
+    & $PythonExe -m awscli @args
+}
+
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host "   RECONSTRUCTION COMPLETE EN UNE SEULE COMMANDE (AWS)   " -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host "Demarrage a : $($StartTime.ToString('yyyy-MM-dd HH:mm:ss'))"
 
-# 1. Verification et compilation du package applicatif JAR
-$AppJar = Join-Path $PSScriptRoot "..\app\target\bibliotheque-app.jar"
-if (-not (Test-Path $AppJar)) {
-    Write-Host "`n[1/4] Compilation du package applicatif avec Maven..." -ForegroundColor Yellow
-    $MavenCmd = "C:\ProgramData\chocolatey\lib\maven\apache-maven-3.9.15\bin\mvn.cmd"
-    $env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-17.0.20.101-hotspot"
-    $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+# 1. Verification et compilation du package applicatif CineTrekker (Vite SPA + Node.js)
+$AppDir = Join-Path $PSScriptRoot "..\app"
+$AppTar = Join-Path $AppDir "cinetrekker.tar.gz"
+$DistDir = Join-Path $AppDir "dist"
 
-    & $MavenCmd -f (Join-Path $PSScriptRoot "..\app\pom.xml") clean package -DskipTests
-    if ($LASTEXITCODE -ne 0) {
-        Write-Error "Echec de la compilation Maven."
+if (-not (Test-Path $AppTar)) {
+    Write-Host "`n[1/4] Construction du package applicatif CineTrekker..." -ForegroundColor Yellow
+    Push-Location $AppDir
+    try {
+        if (-not (Test-Path "node_modules")) {
+            Write-Host "Installation des dépendances npm..." -ForegroundColor Cyan
+            npm install
+            if ($LASTEXITCODE -ne 0) { throw "Echec npm install" }
+        }
+
+        if (-not (Test-Path $DistDir)) {
+            Write-Host "Compilation de la production Vite (dist)..." -ForegroundColor Cyan
+            npx vite build
+            if ($LASTEXITCODE -ne 0) { throw "Echec vite build" }
+        }
+
+        Write-Host "Création de l'archive cinetrekker.tar.gz..." -ForegroundColor Cyan
+        tar -czf cinetrekker.tar.gz dist server.js package.json
+        if ($LASTEXITCODE -ne 0) { throw "Echec tar compression" }
+        Write-Host "Archive CineTrekker créée avec succès." -ForegroundColor Green
+    } finally {
+        Pop-Location
     }
 } else {
-    Write-Host "`n[1/4] Artefact JAR present ($AppJar)." -ForegroundColor Green
+    Write-Host "`n[1/4] Artefact CineTrekker présent ($AppTar)." -ForegroundColor Green
 }
 
 # 2. Initialisation Terraform
@@ -43,11 +65,15 @@ try {
 
     # Verification et creation idempotente du bucket S3 (conforme SCPs AWS Academy)
     $AccountId = (aws sts get-caller-identity --query "Account" --output text).Trim()
-    $BucketName = "biblio-dev-artifacts-$AccountId"
-    $BucketCheck = aws s3api head-bucket --bucket $BucketName 2>&1
+    $BucketName = "cinetrekker-dev-artifacts-$AccountId"
+    Write-Host "Verification du bucket S3 ($BucketName)..." -ForegroundColor Yellow
+    python -c "import boto3, sys; s3 = boto3.client('s3'); sys.exit(0 if '$BucketName' in [b['Name'] for b in s3.list_buckets().get('Buckets',[])] else 1)"
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "`nPreparation du bucket S3 conforme AWS Academy ($BucketName)..." -ForegroundColor Yellow
+        Write-Host "Creation du bucket S3 ($BucketName)..." -ForegroundColor Yellow
         aws s3api create-bucket --bucket $BucketName --region us-east-1 | Out-Null
+        Write-Host "Bucket S3 cree avec succes." -ForegroundColor Green
+    } else {
+        Write-Host "Bucket S3 deja existant." -ForegroundColor Green
     }
 
     # 3. Application de l'infrastructure
