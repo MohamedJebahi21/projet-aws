@@ -24,8 +24,13 @@ output "cloudwatch_dashboard" {
 }
 
 output "nat_public_ip" {
-  description = "IP publique de l'instance NAT"
+  description = "IP publique élastique (EIP) de la NAT Gateway"
   value       = module.reseau.nat_public_ip
+}
+
+output "nat_gateway_id" {
+  description = "ID de la passerelle NAT Gateway managée"
+  value       = module.reseau.nat_gateway_id
 }
 
 output "db_endpoint" {

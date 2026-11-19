@@ -104,18 +104,18 @@ resource "aws_launch_template" "app" {
 
               echo "=== Demarrage de l'initialisation de l'instance ==="
 
-              # 1. Mise a jour et installation de Java 17 headless + agent CloudWatch
+              # 1. Mise a jour et installation de Node.js + tar + gzip + agent CloudWatch
               dnf update -y
-              dnf install -y java-17-amazon-corretto-headless amazon-cloudwatch-agent
+              dnf install -y nodejs amazon-cloudwatch-agent tar gzip
 
               # 2. Preparation des repertoires applicatifs
-              mkdir -p /opt/app /etc/library
+              mkdir -p /opt/app /etc/cinetrekker
 
               # 3. Recuperation securisee du secret DB depuis l'objet S3 chiffre
               echo "Recuperation du mot de passe RDS depuis S3..."
               DB_SECRET_VAL=$(aws s3 cp s3://${var.bucket_name}/${var.db_secret_key} -)
 
-              cat << ENVFILE > /etc/library/app.env
+              cat << ENVFILE > /etc/cinetrekker/app.env
               PORT=8080
               DB_HOST=${var.db_host}
               DB_PORT=${var.db_port}
@@ -124,27 +124,29 @@ resource "aws_launch_template" "app" {
               DB_PASSWORD=$DB_SECRET_VAL
               S3_BUCKET_NAME=${var.bucket_name}
               AWS_REGION=us-east-1
+              NODE_ENV=production
               ENVFILE
-              chmod 600 /etc/library/app.env
+              chmod 600 /etc/cinetrekker/app.env
 
-              # 4. Recuperation de l'artefact applicatif JAR depuis S3
-              echo "Recuperation du package JAR depuis S3..."
-              aws s3 cp s3://${var.bucket_name}/${var.app_jar_key} /opt/app/bibliotheque-app.jar
+              # 4. Recuperation et extraction de l'archive applicative CineTrekker depuis S3
+              echo "Recuperation du package CineTrekker depuis S3..."
+              aws s3 cp s3://${var.bucket_name}/${var.app_jar_key} /opt/app/cinetrekker.tar.gz
+              tar -xzf /opt/app/cinetrekker.tar.gz -C /opt/app
 
-              # 5. Creation du service systemd
-              cat << SERVICEFILE > /etc/systemd/system/bibliotheque.service
+              # 5. Creation du service systemd CineTrekker
+              cat << SERVICEFILE > /etc/systemd/system/cinetrekker.service
               [Unit]
-              Description=Application Web Bibliotheque Universitaire 3-Tiers
+              Description=Application Web CineTrekker 3-Tiers
               After=network.target
 
               [Service]
               Type=simple
               User=ec2-user
               WorkingDirectory=/opt/app
-              EnvironmentFile=/etc/library/app.env
-              ExecStart=/usr/bin/java -XX:+UseContainerSupport -XX:MaxRAMPercentage=70.0 -jar /opt/app/bibliotheque-app.jar
+              EnvironmentFile=/etc/cinetrekker/app.env
+              ExecStart=/usr/bin/node /opt/app/server.js
               Restart=always
-              RestartSec=10
+              RestartSec=5
               StandardOutput=journal
               StandardError=journal
 
@@ -152,10 +154,10 @@ resource "aws_launch_template" "app" {
               WantedBy=multi-user.target
               SERVICEFILE
 
-              chown -R ec2-user:ec2-user /opt/app /etc/library
+              chown -R ec2-user:ec2-user /opt/app /etc/cinetrekker
               systemctl daemon-reload
-              systemctl enable bibliotheque.service
-              systemctl start bibliotheque.service
+              systemctl enable cinetrekker.service
+              systemctl start cinetrekker.service
 
               # 6. Configuration et demarrage de l'agent CloudWatch
               cat << CWCONFIG > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
@@ -191,6 +193,14 @@ resource "aws_launch_template" "app" {
     resource_type = "instance"
     tags = merge(var.tags, {
       Name = "${var.prefix}-app-instance"
+      Tier = "Application"
+    })
+  }
+
+  tag_specifications {
+    resource_type = "volume"
+    tags = merge(var.tags, {
+      Name = "${var.prefix}-app-volume"
       Tier = "Application"
     })
   }
@@ -254,5 +264,41 @@ resource "aws_autoscaling_group" "app" {
 
   lifecycle {
     create_before_destroy = true
+  }
+}
+
+# 7. Politique de Scale-Out : +1 instance quand CPU > 70%
+resource "aws_autoscaling_policy" "scale_out" {
+  name                   = "${var.prefix}-scale-out"
+  autoscaling_group_name = aws_autoscaling_group.app.name
+  adjustment_type        = "ChangeInCapacity"
+  scaling_adjustment     = 1
+  cooldown               = 60
+  policy_type            = "SimpleScaling"
+}
+
+# 8. Politique de Scale-In : -1 instance quand CPU < 30%
+resource "aws_autoscaling_policy" "scale_in" {
+  name                   = "${var.prefix}-scale-in"
+  autoscaling_group_name = aws_autoscaling_group.app.name
+  adjustment_type        = "ChangeInCapacity"
+  scaling_adjustment     = -1
+  cooldown               = 120
+  policy_type            = "SimpleScaling"
+}
+
+# 9. Politique Target Tracking sur le débit de requêtes ALB par cible
+resource "aws_autoscaling_policy" "alb_requests" {
+  name                      = "${var.prefix}-alb-requests-tracking"
+  autoscaling_group_name    = aws_autoscaling_group.app.name
+  policy_type               = "TargetTrackingScaling"
+  estimated_instance_warmup = 60
+
+  target_tracking_configuration {
+    predefined_metric_specification {
+      predefined_metric_type = "ALBRequestCountPerTarget"
+      resource_label         = "${aws_lb.main.arn_suffix}/${aws_lb_target_group.app.arn_suffix}"
+    }
+    target_value = 50.0
   }
 }

@@ -30,7 +30,7 @@ data "aws_caller_identity" "current" {}
 locals {
   bucket_name = "${var.prefix}-artifacts-${data.aws_caller_identity.current.account_id}"
   default_tags = {
-    Project     = "Bibliotheque-AWS-3Tiers"
+    Project     = "CineTrekker-AWS-3Tiers"
     Module      = "ING-4-CIM"
     Environment = var.environment
     ManagedBy   = "Terraform"
@@ -108,5 +108,7 @@ module "supervision" {
   alb_arn_suffix          = module.calcul.alb_arn_suffix
   target_group_arn_suffix = module.calcul.target_group_arn_suffix
   db_instance_id          = module.base_de_donnees.db_instance_id
+  scale_out_policy_arn    = module.calcul.scale_out_policy_arn
+  scale_in_policy_arn     = module.calcul.scale_in_policy_arn
   tags                    = local.default_tags
 }

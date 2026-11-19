@@ -117,82 +117,33 @@ resource "aws_route_table_association" "public_2" {
   route_table_id = aws_route_table.public.id
 }
 
-# 7. AMI Amazon Linux 2023 pour l'instance NAT minimale
-data "aws_ami" "amazon_linux_2023" {
-  most_recent = true
-  owners      = ["amazon"]
-
-  filter {
-    name   = "name"
-    values = ["al2023-ami-2023.*-x86_64"]
-  }
-
-  filter {
-    name   = "virtualization-type"
-    values = ["hvm"]
-  }
-}
-
-# Security Group pour l'Instance NAT
-resource "aws_security_group" "nat" {
-  name        = "${var.prefix}-nat-sg"
-  description = "Autorise le routage sortant pour les instances des sous-reseaux prives"
-  vpc_id      = aws_vpc.main.id
-
-  ingress {
-    description = "Trafic depuis les sous-reseaux prives"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = [var.private_subnet_1_cidr, var.private_subnet_2_cidr]
-  }
-
-  egress {
-    description = "Trafic sortant vers Internet"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
+# 7. Elastic IP et Passerelle NAT Managée AWS (NAT Gateway)
+resource "aws_eip" "nat" {
+  domain     = "vpc"
+  depends_on = [aws_internet_gateway.gw]
 
   tags = merge(var.tags, {
-    Name = "${var.prefix}-nat-sg"
+    Name = "${var.prefix}-nat-eip"
   })
 }
 
-# Instance NAT EC2 (Alternative économique au NAT Gateway managé AWS à 32$/mois)
-resource "aws_instance" "nat" {
-  ami                         = data.aws_ami.amazon_linux_2023.id
-  instance_type               = "t3.micro"
-  subnet_id                   = aws_subnet.public_1.id
-  vpc_security_group_ids      = [aws_security_group.nat.id]
-  source_dest_check           = false # Obligatoire pour agir comme routeur NAT
-  associate_public_ip_address = true
-
-  # Script de configuration automatique du forwarding et de masquerade iptables
-  user_data = <<-EOF
-              #!/bin/bash
-              echo 1 > /proc/sys/net/ipv4/ip_forward
-              echo "net.ipv4.ip_forward=1" >> /etc/sysctl.conf
-              iptables -t nat -A POSTROUTING -o $(ip route show default | awk '{print $5}') -j MASQUERADE
-              dnf install -y iptables-services
-              service iptables save
-              systemctl enable iptables
-              EOF
+resource "aws_nat_gateway" "main" {
+  allocation_id = aws_eip.nat.id
+  subnet_id     = aws_subnet.public_1.id
+  depends_on    = [aws_internet_gateway.gw]
 
   tags = merge(var.tags, {
-    Name = "${var.prefix}-nat-instance"
-    Role = "NAT"
+    Name = "${var.prefix}-nat-gw"
   })
 }
 
-# 8. Table de Routage Privée (Route vers l'instance NAT)
+# 8. Table de Routage Privée (Route vers la NAT Gateway managée)
 resource "aws_route_table" "private" {
   vpc_id = aws_vpc.main.id
 
   route {
-    cidr_block           = "0.0.0.0/0"
-    network_interface_id = aws_instance.nat.primary_network_interface_id
+    cidr_block     = "0.0.0.0/0"
+    nat_gateway_id = aws_nat_gateway.main.id
   }
 
   tags = merge(var.tags, {

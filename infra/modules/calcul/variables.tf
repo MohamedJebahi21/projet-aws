@@ -57,7 +57,7 @@ variable "db_port" {
 variable "db_name" {
   description = "Nom de la base de données"
   type        = string
-  default     = "library"
+  default     = "cinetrekker"
 }
 
 variable "db_username" {

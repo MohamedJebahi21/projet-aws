@@ -7,7 +7,7 @@ variable "aws_region" {
 variable "prefix" {
   description = "Préfixe normalisé pour toutes les ressources du groupe"
   type        = string
-  default     = "biblio-dev"
+  default     = "cinetrekker-dev"
 }
 
 variable "environment" {
@@ -19,7 +19,7 @@ variable "environment" {
 variable "db_name" {
   description = "Nom de la base relationnelle PostgreSQL"
   type        = string
-  default     = "library"
+  default     = "cinetrekker"
 }
 
 variable "db_username" {

@@ -32,3 +32,13 @@ output "launch_template_id" {
   description = "ID du Launch Template"
   value       = aws_launch_template.app.id
 }
+
+output "scale_out_policy_arn" {
+  description = "ARN de la politique de scale-out (CPU > 70%)"
+  value       = aws_autoscaling_policy.scale_out.arn
+}
+
+output "scale_in_policy_arn" {
+  description = "ARN de la politique de scale-in (CPU < 30%)"
+  value       = aws_autoscaling_policy.scale_in.arn
+}

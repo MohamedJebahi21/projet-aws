@@ -18,12 +18,12 @@ output "db_subnet_ids" {
   value       = [aws_subnet.db_1.id, aws_subnet.db_2.id]
 }
 
-output "nat_instance_id" {
-  description = "ID de l'instance NAT"
-  value       = aws_instance.nat.id
+output "nat_gateway_id" {
+  description = "ID de la passerelle NAT Gateway managée"
+  value       = aws_nat_gateway.main.id
 }
 
 output "nat_public_ip" {
-  description = "IP publique de l'instance NAT"
-  value       = aws_instance.nat.public_ip
+  description = "Adresse IP publique élastique (EIP) de la NAT Gateway"
+  value       = aws_eip.nat.public_ip
 }
