@@ -1,23 +1,15 @@
 @echo off
-title Deploiement 1-Clic Infrastructure AWS (ING-4-CIM)
+title Deploiement 1-Clic Infrastructure CineTrekker AWS 3-Tiers
 color 0B
 
 echo ======================================================================
-echo    LANCEMENT AUTOMATIQUE DU DEPLOIEMENT AWS 3-TIERS (1-CLIC)
+echo    LANCEMENT DU DEPLOIEMENT AWS 3-TIERS — CINETREKKER (1-CLIC)
 echo ======================================================================
 echo.
 echo Verification des identifiants AWS temporaires...
 
-python -c "import boto3; s = boto3.client('sts'); print('[OK] Connecte au compte:', s.get_caller_identity()['Account'])" 2>nul
+python "%~dp0scripts\check_creds.py"
 if errorlevel 1 (
-    echo.
-    echo [ERREUR] Vos identifiants AWS sont invalides ou expires !
-    echo.
-    echo Solution :
-    echo 1. Connectez-vous sur AWS Academy Learner Lab et cliquez sur 'Start Lab'.
-    echo 2. Cliquez sur 'AWS Details' puis 'Show AWS CLI credentials'.
-    echo 3. Copiez vos identifiants dans C:\Users\user\.aws\credentials
-    echo.
     pause
     exit /b 1
 )
