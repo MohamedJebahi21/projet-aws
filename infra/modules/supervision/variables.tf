@@ -23,6 +23,16 @@ variable "db_instance_id" {
   type        = string
 }
 
+variable "scale_out_policy_arn" {
+  description = "ARN de la politique de scale-out à déclencher quand CPU > 70%"
+  type        = string
+}
+
+variable "scale_in_policy_arn" {
+  description = "ARN de la politique de scale-in à déclencher quand CPU < 30%"
+  type        = string
+}
+
 variable "tags" {
   description = "Étiquettes par défaut"
   type        = map(string)

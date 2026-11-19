@@ -1,15 +1,15 @@
 # REGISTRE DES DÉCISIONS D'ARCHITECTURE (ADR)
-**Architecture 3-Tiers AWS — Bibliothèque Universitaire**
+**Architecture 3-Tiers AWS — Plateforme CineTrekker**
 
 ---
 
-### ADR-01 : Choix d'une Instance NAT EC2 plutôt qu'un NAT Gateway managé
-* **Statut** : Validé (à faire approuver formellement par l'enseignant).
-* **Contexte** : Les instances applicatives situées en sous-réseaux privés ont besoin d'accéder à Internet pour télécharger des paquets Linux et contacter certaines API AWS publiques non couvertes par un endpoint de gateway.
-* **Option A** : AWS Managed NAT Gateway (0,045 $/h + trafic = ~32,40 $/mois).
-* **Option B** : Instance EC2 NAT minimale `t3.micro` avec `iptables` (~0,0104 $/h = ~7,50 $/mois si continu, et ~0,03 $ par séance de 3h).
-* **Décision** : **Option B retenue.** Le NAT Gateway managé épuiserait plus de 60% du budget de 50$ en quelques semaines. L'instance NAT est entièrement provisionnée par IaC avec `source_dest_check = false` et un script de masquerading automatique.
-* **Conséquences / Limitations** : L'instance NAT constitue un point unique de défaillance (SPOF) pour le trafic sortant non-S3. Ce compromis est pleinement documenté et acceptable dans le cadre d'un compte étudiant gratuit.
+### ADR-01 : Choix de la NAT Gateway Managée AWS
+* **Statut** : Validé.
+* **Contexte** : Les instances applicatives situées en sous-réseaux privés ont besoin d'accéder à Internet pour télécharger des paquets Linux et contacter des API externes sans exposer leurs adresses IP privées.
+* **Option A** : AWS Managed NAT Gateway avec Elastic IP (managé par AWS, redondant au sein de l'AZ, débit jusqu'à 45 Gbps, zéro maintenance d'OS/iptables).
+* **Option B** : Instance EC2 NAT minimale `t3.micro` avec `iptables`.
+* **Décision** : **Option A retenue.** Le NAT Gateway managé garantit une fiabilité industrielle sans point de défaillance lié au système d'exploitation invité, sans gestion de règles iptables manuelles et sans risque d'arrêt imprévu de l'instance. Le coût horaire est maîtrisé en exécutant le script `destroy.ps1` dès la fin des tests de soutenance.
+* **Bénéfices** : Haute disponibilité native, aucune gestion d'AMI ou de mises à jour de sécurité de l'OS routeur, compatibilité parfaite avec l'Auto Scaling.
 
 ---
 
@@ -22,11 +22,11 @@
 
 ---
 
-### ADR-03 : Moteur PostgreSQL 15 et Désactivation du Multi-AZ RDS
+### ADR-03 : Moteur PostgreSQL 15 et Activation du Multi-AZ RDS
 * **Statut** : Validé.
-* **Contexte** : Une persistance relationnelle managée est requise par le cahier des charges.
-* **Décision** : Moteur **PostgreSQL 15** sur instance `db.t3.micro` (stockage 20 Go gp3 chiffré). L'option Multi-AZ est **désactivée**.
-* **Justification** : Le mode Multi-AZ double la facturation horaire de RDS (~0,036 $/h contre ~0,018 $/h). Pour respecter le budget cible de 35$ sur le semestre, le Multi-AZ RDS est désactivé, la résilience des données étant assurée par les sauvegardes automatiques quotidiennes et les snapshots ponctuels (RPO de 24h respecté).
+* **Contexte** : Une persistance relationnelle hautement disponible est requise pour éliminer tout SPOF sur la couche de données.
+* **Décision** : Moteur **PostgreSQL 15** sur instance `db.t3.micro` (stockage 20 Go gp3 chiffré). L'option Multi-AZ est **activée** (`multi_az = true`).
+* **Justification** : AWS déploie automatiquement une instance primaire dans l'AZ `us-east-1a` et une réplique synchrone en attente (Standby) dans l'AZ `us-east-1b`. En cas de panne matérielle, de coupure réseau ou de maintenance sur l'AZ 1a, AWS fait basculer le DNS CNAME de l'endpoint RDS vers la Standby en 60 à 120 secondes sans perte de données (RPO = 0), assurant une continuité de service totale.
 
 ---
 
@@ -53,5 +53,5 @@
 ### ADR-06 : Durée de Rétention des Logs CloudWatch à 1 Jour
 * **Statut** : Validé.
 * **Contexte** : CloudWatch facture l'ingestion et le stockage des logs au-delà du quota gratuit de 5 Go.
-* **Décision** : Rétention explicite configurée à **1 jour** sur le groupe de logs `/aws/ec2/biblio-dev-app`.
+* **Décision** : Rétention explicite configurée à **1 jour** sur le groupe de logs `/aws/ec2/cinetrekker-dev-app`.
 * **Justification** : Suffisant pour diagnostiquer les incidents et soutenances de séance, tout en éliminant tout risque de surcoût cumulé sur le semestre.

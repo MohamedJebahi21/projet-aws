@@ -1,5 +1,5 @@
 # DOSSIER D'ARCHITECTURE TECHNIQUE — PROJET AWS 3-TIERS
-**Bibliothèque Universitaire — Infrastructure Cloud Résiliente**
+**CineTrekker Web Platform — Infrastructure Cloud Résiliente**
 
 ---
 
@@ -8,24 +8,24 @@
 ```mermaid
 graph TD
     Client[Utilisateur / Navigateur Web] -->|HTTP Port 80| IGW[Internet Gateway]
-    IGW --> ALB[Application Load Balancer\nSous-réseaux Publics us-east-1a & 1b]
+    IGW --> ALB[1 SEUL Application Load Balancer\nRattaché aux Sous-réseaux Publics 1a & 1b]
 
     subgraph VPC ["VPC Dédié : 10.0.0.0/16 (us-east-1)"]
         subgraph PublicTier ["Niveau Public : 10.0.1.0/24 & 10.0.2.0/24"]
             ALB
-            NAT[Instance NAT t3.micro\niptables masquerade]
+            NAT[AWS NAT Gateway managée\n+ Elastic IP publique]
         end
 
         subgraph PrivateAppTier ["Niveau Applicatif Privé : 10.0.11.0/24 & 10.0.12.0/24"]
             ASG[Auto Scaling Group\nMin: 2 / Max: 4 / Desired: 2]
-            EC2_1[Instance EC2 1a\nJavalin : 8080]
-            EC2_2[Instance EC2 1b\nJavalin : 8080]
+            EC2_1[Instance EC2 1a\nFrontend + Backend : 8080]
+            EC2_2[Instance EC2 1b\nFrontend + Backend : 8080]
             ASG --> EC2_1
             ASG --> EC2_2
         end
 
         subgraph PrivateDBTier ["Niveau Données Isolé : 10.0.21.0/24 & 10.0.22.0/24"]
-            RDS[(Amazon RDS PostgreSQL 15\ndb.t3.micro - Chiffré gp3)]
+            RDS[(Amazon RDS PostgreSQL 15\nMulti-AZ : Primary 1a + Standby 1b)]
         end
 
         S3_EP[VPC Gateway Endpoint S3\nGratuit & Direct]
@@ -37,7 +37,7 @@ graph TD
     EC2_1 -->|Port 5432\nvia app-sg| RDS
     EC2_2 -->|Port 5432\nvia app-sg| RDS
 
-    EC2_1 -.->|Trafic S3 via Endpoint| S3_Bucket[Bucket S3 Privé Chiffré\n- Artefacts JAR\n- Reçus PDF\n- Secret DB]
+    EC2_1 -.->|Trafic S3 via Endpoint| S3_Bucket[Bucket S3 Privé Chiffré\n- cinetrekker.tar.gz\n- Secret DB]
     EC2_2 -.->|Trafic S3 via Endpoint| S3_Bucket
     EC2_1 -.->|Sortie Internet via NAT| NAT
     EC2_2 -.->|Sortie Internet via NAT| NAT
@@ -61,16 +61,16 @@ graph TD
 
 | Sous-réseau | Zone de Disponibilité | Bloc CIDR | Rôle & Composants hébergés | Accès Internet |
 | :--- | :--- | :--- | :--- | :--- |
-| `public-subnet-1a` | `us-east-1a` | `10.0.1.0/24` | ALB (Nœud 1), Instance NAT | Direct via Internet Gateway |
+| `public-subnet-1a` | `us-east-1a` | `10.0.1.0/24` | ALB (Nœud 1), AWS NAT Gateway (EIP) | Direct via Internet Gateway |
 | `public-subnet-1b` | `us-east-1b` | `10.0.2.0/24` | ALB (Nœud 2) | Direct via Internet Gateway |
-| `private-app-subnet-1a` | `us-east-1a` | `10.0.11.0/24` | Instances EC2 ASG (Zone A) | Sortant uniquement via NAT |
-| `private-app-subnet-1b` | `us-east-1b` | `10.0.12.0/24` | Instances EC2 ASG (Zone B) | Sortant uniquement via NAT |
-| `private-db-subnet-1a` | `us-east-1a` | `10.0.21.0/24` | RDS PostgreSQL (Subnet Group) | Aucun accès Internet (Isolé) |
-| `private-db-subnet-1b` | `us-east-1b` | `10.0.22.0/24` | RDS PostgreSQL (Subnet Group) | Aucun accès Internet (Isolé) |
+| `private-app-subnet-1a` | `us-east-1a` | `10.0.11.0/24` | Instances EC2 ASG (Zone A) | Sortant uniquement via NAT Gateway |
+| `private-app-subnet-1b` | `us-east-1b` | `10.0.12.0/24` | Instances EC2 ASG (Zone B) | Sortant uniquement via NAT Gateway |
+| `private-db-subnet-1a` | `us-east-1a` | `10.0.21.0/24` | RDS PostgreSQL Primary (Zone A) | Aucun accès Internet (Isolé) |
+| `private-db-subnet-1b` | `us-east-1b` | `10.0.22.0/24` | RDS PostgreSQL Standby Multi-AZ (Zone B) | Aucun accès Internet (Isolé) |
 
 ### Routage Explicite :
 * **Table Publique (`public-rt`)** : Route `0.0.0.0/0 -> igw-xxxx`.
-* **Table Privée Applicative (`private-rt`)** : Route `0.0.0.0/0 -> eni-xxxx` (Interface de l'instance NAT) + Route préfixée S3 vers le `VPC Endpoint Gateway`.
+* **Table Privée Applicative (`private-rt`)** : Route `0.0.0.0/0 -> nat-xxxx` (AWS Managed NAT Gateway) + Route préfixée S3 vers le `VPC Endpoint Gateway`.
 * **Table Base de Données (`db-isolated-rt`)** : Aucune route `0.0.0.0/0` (hermétique à tout trafic extérieur).
 
 ---
@@ -82,9 +82,8 @@ Le principe du **moindre privilège réseau** est rigoureusement appliqué : auc
 | Security Group | Règle Ingress | Port & Protocole | Source autorisée | Règle Egress |
 | :--- | :--- | :--- | :--- | :--- |
 | **`alb-sg`** | Web public | TCP 80 | `0.0.0.0/0` (Internet) | TCP 8080 vers `app-sg` uniquement |
-| **`app-sg`** | Trafic applicatif | TCP 8080 | `alb-sg` exclusivement | - TCP 5432 vers `rds-sg`<br>- TCP 443 (S3 / AWS API)<br>- UDP/TCP 53 (DNS)<br>- TCP 80 (Mises à jour via NAT) |
+| **`app-sg`** | Trafic applicatif | TCP 8080 | `alb-sg` exclusivement | - TCP 5432 vers `rds-sg`<br>- TCP 443 (S3 / AWS API)<br>- UDP/TCP 53 (DNS)<br>- TCP 80 (Mises à jour via NAT Gateway) |
 | **`rds-sg`** | Connexion DB | TCP 5432 | `app-sg` exclusivement | Aucun trafic sortant autorisé |
-| **`nat-sg`** | Routage privé | Tout protocole | `10.0.11.0/24`, `10.0.12.0/24` | `0.0.0.0/0` vers Internet |
 
 > [!IMPORTANT]
 > **Règle absolue** : Aucun port d'administration (22 SSH ou 3389 RDP) n'est ouvert sur `0.0.0.0/0`. L'administration des instances EC2 s'effectue exclusivement via **AWS Systems Manager (SSM) Session Manager**, nativement supporté par `LabInstanceProfile`.
@@ -99,10 +98,11 @@ Le principe du **moindre privilège réseau** est rigoureusement appliqué : auc
 | **Internet Gateway** | Sortie Internet pour l'ALB | Service gratuit, nécessaire pour exposer le point d'entrée. |
 | **Application Load Balancer** | Entrée unique & répartition de charge | Répartit le trafic sur les 2 AZs avec détection de panne (`/health`). |
 | **Auto Scaling Group** | Haute disponibilité et élasticité | Service gratuit. Gère le cycle de vie des instances et remplace toute cible défaillante en < 5 min. |
-| **EC2 (`t3.micro`)** | Exécution de l'application | Éligible Free Tier / Learner Lab (~0,0104 $/h). |
+| **EC2 (`t3.micro`)** | Exécution de l'application (Frontend + Backend) | Héberge Node.js servant le frontend statique Vite et les API backend. |
+| **AWS NAT Gateway** | Passerelle NAT Managée | Fournit une sortie Internet résiliente aux sous-réseaux privés applicatifs (paquets, API externes). |
 | **EBS gp3** | Disque racine (20 Go) | Volumes chiffrés par défaut, haute performance (3000 IOPS). |
-| **Amazon RDS PostgreSQL** | Persistance relationnelle managée | Moteur PostgreSQL 15, `db.t3.micro`, chiffré, backups automatiques. Multi-AZ désactivé pour respecter le plafond de 50$. |
-| **Amazon S3** | Stockage objet chiffré | Chiffrement SSE-S3 AES-256, accès public 100% bloqué. Stocke les artefacts JAR, les reçus PDF et le secret DB. |
+| **Amazon RDS PostgreSQL** | Persistance relationnelle managée | Moteur PostgreSQL 15, `db.t3.micro`, chiffré, backups automatiques. Multi-AZ activé (Primary en 1a, Standby synchrone en 1b avec basculement automatique). |
+| **Amazon S3** | Stockage objet chiffré | Chiffrement SSE-S3 AES-256, accès public 100% bloqué. Stocke l'archive applicative `cinetrekker.tar.gz` et le secret DB chiffré. |
 | **CloudWatch** | Logs, métriques et alarmes | Log group rétention 1 jour pour limiter les coûts. 2 alarmes actives déclenchables. Dashboard unifié. |
 
 ---

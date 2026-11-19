@@ -11,7 +11,7 @@ Vérifie le respect strict du cahier des charges :
 import sys
 import boto3
 
-def audit_infrastructure(prefix="biblio-dev"):
+def audit_infrastructure(prefix="cinetrekker-dev"):
     session = boto3.session.Session(region_name="us-east-1")
     ec2 = session.client("ec2")
     rds = session.client("rds")
