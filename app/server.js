@@ -17,8 +17,12 @@ import https from "node:https";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import crypto from "node:crypto";
 import { exec, execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import pg from "pg";
+
+const { Pool } = pg;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -56,6 +60,82 @@ const AWS_REGION = process.env.AWS_REGION || "us-east-1";
 
 const DATA_DIR = path.resolve(__dirname, "data");
 try { if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true }); } catch {}
+
+// ── RDS PostgreSQL Pool & Auto-Schema Initialization ────────────────────────
+const DB_HOST = process.env.DB_HOST || "";
+const DB_PORT = parseInt(process.env.DB_PORT || "5432", 10);
+const DB_NAME = process.env.DB_NAME || "cinetrekker";
+const DB_USER = process.env.DB_USER || "dbadmin";
+const DB_PASSWORD = process.env.DB_PASSWORD || "";
+
+let dbPool = null;
+let dbReady = false;
+
+if (DB_HOST && DB_PASSWORD) {
+  dbPool = new Pool({
+    host: DB_HOST,
+    port: DB_PORT,
+    database: DB_NAME,
+    user: DB_USER,
+    password: DB_PASSWORD,
+    ssl: { rejectUnauthorized: false },
+    max: 10,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 5000,
+  });
+}
+
+function hashPassword(password) {
+  return crypto.createHash("sha256").update(String(password)).digest("hex");
+}
+
+async function initDatabase(retries = 5) {
+  if (!dbPool) return;
+  for (let i = 0; i < retries; i++) {
+    try {
+      await dbPool.query(`
+        CREATE TABLE IF NOT EXISTS users (
+          id TEXT PRIMARY KEY,
+          email TEXT UNIQUE NOT NULL,
+          password_hash TEXT NOT NULL,
+          full_name TEXT,
+          username TEXT,
+          created_at TIMESTAMPTZ DEFAULT NOW()
+        );
+        CREATE TABLE IF NOT EXISTS profiles (
+          user_id TEXT PRIMARY KEY,
+          id TEXT,
+          display_name TEXT,
+          bio TEXT,
+          date_of_birth TEXT,
+          avatar_s3_key TEXT,
+          avatar_url TEXT,
+          favorite_genres JSONB DEFAULT '[]'::jsonb,
+          favorite_titles JSONB DEFAULT '[]'::jsonb,
+          is_public BOOLEAN DEFAULT TRUE,
+          profile_data JSONB DEFAULT '{}'::jsonb,
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          updated_at TIMESTAMPTZ DEFAULT NOW()
+        );
+        CREATE TABLE IF NOT EXISTS user_lists (
+          user_id TEXT NOT NULL,
+          list_type TEXT NOT NULL,
+          items JSONB NOT NULL DEFAULT '[]'::jsonb,
+          updated_at TIMESTAMPTZ DEFAULT NOW(),
+          PRIMARY KEY (user_id, list_type)
+        );
+      `);
+      dbReady = true;
+      console.log(`[RDS PostgreSQL] Connected & schema ready on ${DB_HOST}:${DB_PORT}/${DB_NAME}`);
+      return;
+    } catch (err) {
+      console.warn(`[RDS Init Attempt ${i + 1}/${retries}] ${err.message}`);
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
+}
+
+initDatabase();
 
 function saveAndSyncToS3(filename, content) {
   try {
@@ -700,13 +780,23 @@ const server = http.createServer(async (req, res) => {
   // 1. ALB Health Check (/health & /api/health)
   if (pathname === "/health" || pathname === "/api/health") {
     const meta = await fetchAwsMetadata();
+    let dbStatus = dbPool ? (dbReady ? "CONNECTED" : "CONNECTING") : "LOCAL_JSON";
+    if (dbPool) {
+      try {
+        await dbPool.query("SELECT 1");
+        dbStatus = "CONNECTED";
+        dbReady = true;
+      } catch {
+        dbStatus = "ERROR";
+      }
+    }
     sendJson(res, 200, {
       status: "UP",
       app: "cinetrekker",
       service: "cinetrekker-web-alb",
       availabilityZone: meta.availabilityZone,
       instanceId: meta.instanceId,
-      database: "CONNECTED",
+      database: dbStatus,
       s3: S3_BUCKET_NAME ? "READY" : "LOCAL_SIMULATED",
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
@@ -734,11 +824,19 @@ const server = http.createServer(async (req, res) => {
 
   // 3. Operational Metrics Endpoint (/api/stats)
   if (pathname === "/api/stats") {
+    let activeUsers = 0;
+    if (dbPool && dbReady) {
+      try {
+        const r = await dbPool.query("SELECT COUNT(*)::int AS cnt FROM users");
+        activeUsers = r.rows[0]?.cnt ?? 0;
+      } catch {}
+    }
     sendJson(res, 200, {
       totalMovies: BUILTIN_MOVIES.length,
       totalShows: BUILTIN_TV_SHOWS.length,
-      activeUsers: 142,
+      activeUsers,
       databaseEngine: "PostgreSQL 15.13",
+      databaseConnected: Boolean(dbPool && dbReady),
       tier: "Production Multi-AZ",
       timestamp: new Date().toISOString(),
     });
@@ -1050,11 +1148,11 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 7. AWS Native Auth Endpoints
+  // 7. AWS Native Auth Endpoints (RDS PostgreSQL primary, local JSON fallback only if no DB_HOST)
   if (pathname === "/api/auth/signup" && req.method === "POST") {
     let body = "";
     req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => {
+    req.on("end", async () => {
       try {
         const { email, password, username } = JSON.parse(body || "{}");
         if (!email || !email.includes("@")) {
@@ -1065,54 +1163,61 @@ const server = http.createServer(async (req, res) => {
           sendJson(res, 400, { error: "Password must be at least 6 characters." });
           return;
         }
-        const usersData = readLocalOrS3("users.json", { users: [] });
-        const existing = usersData.users?.find((u) => (u.email || "").toLowerCase() === email.toLowerCase());
-        if (existing) {
-          sendJson(res, 400, { error: "An account with this email already exists on this server." });
-          return;
-        }
+        const normalizedEmail = email.toLowerCase().trim();
         const userId = "aws-user-" + Date.now().toString(36) + Math.random().toString(36).substring(2, 6);
-        const displayName = (username && username.trim()) || email.split("@")[0];
-        const newUser = {
-          id: userId,
-          email: email.toLowerCase(),
-          password,
-          user_metadata: {
-            full_name: displayName,
-            username: displayName,
-          },
-          created_at: new Date().toISOString(),
-        };
-        usersData.users = usersData.users || [];
-        usersData.users.push(newUser);
-        saveAndSyncToS3("users.json", usersData);
+        const displayName = (username && username.trim()) || normalizedEmail.split("@")[0];
+        const createdAt = new Date().toISOString();
+        const passwordHash = hashPassword(password);
 
-        const userProfile = {
-          id: "prof-" + userId,
-          user_id: userId,
-          display_name: displayName,
-          bio: "CineTrekker AWS Explorer",
-          favorite_genres: [],
-          favorite_titles: [],
-          is_public: true,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        };
-        saveAndSyncToS3(`profile_${userId}.json`, userProfile);
+        if (dbPool) {
+          if (!dbReady) await initDatabase(2);
+          const existing = await dbPool.query("SELECT id FROM users WHERE email = $1", [normalizedEmail]);
+          if (existing.rows.length > 0) {
+            sendJson(res, 400, { error: "An account with this email already exists on this server." });
+            return;
+          }
+          await dbPool.query(
+            "INSERT INTO users (id, email, password_hash, full_name, username, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
+            [userId, normalizedEmail, passwordHash, displayName, displayName, createdAt]
+          );
+          await dbPool.query(
+            `INSERT INTO profiles (user_id, id, display_name, bio, is_public, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, TRUE, $5, $5)
+             ON CONFLICT (user_id) DO NOTHING`,
+            [userId, "prof-" + userId, displayName, "CineTrekker AWS Explorer", createdAt]
+          );
+        } else {
+          const usersData = readLocalOrS3("users.json", { users: [] });
+          const existing = usersData.users?.find((u) => (u.email || "").toLowerCase() === normalizedEmail);
+          if (existing) {
+            sendJson(res, 400, { error: "An account with this email already exists on this server." });
+            return;
+          }
+          usersData.users = usersData.users || [];
+          usersData.users.push({
+            id: userId,
+            email: normalizedEmail,
+            password: passwordHash,
+            user_metadata: { full_name: displayName, username: displayName },
+            created_at: createdAt,
+          });
+          fs.writeFileSync(path.join(DATA_DIR, "users.json"), JSON.stringify(usersData, null, 2), "utf8");
+        }
 
         const session = {
           access_token: "aws-jwt-" + userId + "-" + Date.now(),
           user: {
-            id: newUser.id,
-            email: newUser.email,
-            user_metadata: newUser.user_metadata,
+            id: userId,
+            email: normalizedEmail,
+            user_metadata: { full_name: displayName, username: displayName },
             aud: "authenticated",
-            created_at: newUser.created_at,
+            created_at: createdAt,
           },
         };
-        sendJson(res, 200, { user: session.user, session });
+        sendJson(res, 200, { user: session.user, session, storage: dbPool ? "RDS_POSTGRES" : "LOCAL_JSON" });
       } catch (err) {
-        sendJson(res, 400, { error: "Invalid request payload." });
+        console.error("[Signup Error]", err.message);
+        sendJson(res, 400, { error: "Invalid request payload or database error." });
       }
     });
     return;
@@ -1121,29 +1226,53 @@ const server = http.createServer(async (req, res) => {
   if ((pathname === "/api/auth/signin" || pathname === "/api/auth/login") && req.method === "POST") {
     let body = "";
     req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => {
+    req.on("end", async () => {
       try {
         const { email, password } = JSON.parse(body || "{}");
-        const usersData = readLocalOrS3("users.json", { users: [] });
-        const user = usersData.users?.find(
-          (u) => (u.email || "").toLowerCase() === (email || "").toLowerCase() && u.password === password
-        );
-        if (!user) {
+        const normalizedEmail = (email || "").toLowerCase().trim();
+        const passwordHash = hashPassword(password || "");
+        let foundUser = null;
+
+        if (dbPool) {
+          if (!dbReady) await initDatabase(2);
+          const resDb = await dbPool.query(
+            "SELECT id, email, full_name, username, created_at FROM users WHERE email = $1 AND password_hash = $2",
+            [normalizedEmail, passwordHash]
+          );
+          if (resDb.rows.length > 0) {
+            const row = resDb.rows[0];
+            foundUser = {
+              id: row.id,
+              email: row.email,
+              user_metadata: { full_name: row.full_name, username: row.username },
+              created_at: row.created_at,
+            };
+          }
+        } else {
+          const usersData = readLocalOrS3("users.json", { users: [] });
+          const u = usersData.users?.find(
+            (x) => (x.email || "").toLowerCase() === normalizedEmail && (x.password === passwordHash || x.password === password)
+          );
+          if (u) foundUser = u;
+        }
+
+        if (!foundUser) {
           sendJson(res, 401, { error: "Invalid email or password." });
           return;
         }
         const session = {
-          access_token: "aws-jwt-" + user.id + "-" + Date.now(),
+          access_token: "aws-jwt-" + foundUser.id + "-" + Date.now(),
           user: {
-            id: user.id,
-            email: user.email,
-            user_metadata: user.user_metadata,
+            id: foundUser.id,
+            email: foundUser.email,
+            user_metadata: foundUser.user_metadata,
             aud: "authenticated",
-            created_at: user.created_at,
+            created_at: foundUser.created_at,
           },
         };
-        sendJson(res, 200, { user: session.user, session });
+        sendJson(res, 200, { user: session.user, session, storage: dbPool ? "RDS_POSTGRES" : "LOCAL_JSON" });
       } catch (err) {
+        console.error("[Signin Error]", err.message);
         sendJson(res, 400, { error: "Invalid request payload." });
       }
     });
@@ -1155,24 +1284,44 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 8. Synchronisation directe des listes et profils vers S3
+  // 8. Persistance des listes (Watchlist / Watched) dans RDS PostgreSQL
   if (pathname === "/api/sync/watchlist" || pathname === "/api/user/watchlist") {
     const userId = parsedUrl.searchParams.get("userId") || "default";
-    const filename = userId === "default" ? "watchlist.json" : `watchlist_${userId}.json`;
     if (req.method === "GET") {
-      const data = readLocalOrS3(filename, { items: [] });
+      if (dbPool) {
+        try {
+          if (!dbReady) await initDatabase(2);
+          const r = await dbPool.query("SELECT items FROM user_lists WHERE user_id = $1 AND list_type = 'watchlist'", [userId]);
+          sendJson(res, 200, { items: r.rows[0]?.items || [] });
+          return;
+        } catch (err) {
+          console.warn("[Watchlist GET RDS Error]", err.message);
+        }
+      }
+      const data = readLocalOrS3(userId === "default" ? "watchlist.json" : `watchlist_${userId}.json`, { items: [] });
       sendJson(res, 200, data);
       return;
     }
     if (req.method === "POST") {
       let body = "";
       req.on("data", (chunk) => (body += chunk));
-      req.on("end", () => {
+      req.on("end", async () => {
         try {
           const payload = JSON.parse(body || '{"items":[]}');
-          saveAndSyncToS3(filename, payload);
-          saveAndSyncToS3("watchlist.json", payload);
-          sendJson(res, 200, { success: true, count: payload.items?.length || 0, s3Synced: Boolean(S3_BUCKET_NAME) });
+          const items = Array.isArray(payload.items) ? payload.items : [];
+          if (dbPool) {
+            if (!dbReady) await initDatabase(2);
+            await dbPool.query(
+              `INSERT INTO user_lists (user_id, list_type, items, updated_at)
+               VALUES ($1, 'watchlist', $2::jsonb, NOW())
+               ON CONFLICT (user_id, list_type) DO UPDATE SET items = EXCLUDED.items, updated_at = NOW()`,
+              [userId, JSON.stringify(items)]
+            );
+            sendJson(res, 200, { success: true, count: items.length, storage: "RDS_POSTGRES" });
+            return;
+          }
+          fs.writeFileSync(path.join(DATA_DIR, `watchlist_${userId}.json`), JSON.stringify({ items }, null, 2), "utf8");
+          sendJson(res, 200, { success: true, count: items.length, storage: "LOCAL_JSON" });
         } catch {
           sendJson(res, 400, { error: "Format JSON invalide" });
         }
@@ -1183,21 +1332,41 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === "/api/sync/watched" || pathname === "/api/user/watched") {
     const userId = parsedUrl.searchParams.get("userId") || "default";
-    const filename = userId === "default" ? "watched.json" : `watched_${userId}.json`;
     if (req.method === "GET") {
-      const data = readLocalOrS3(filename, { items: [] });
+      if (dbPool) {
+        try {
+          if (!dbReady) await initDatabase(2);
+          const r = await dbPool.query("SELECT items FROM user_lists WHERE user_id = $1 AND list_type = 'watched'", [userId]);
+          sendJson(res, 200, { items: r.rows[0]?.items || [] });
+          return;
+        } catch (err) {
+          console.warn("[Watched GET RDS Error]", err.message);
+        }
+      }
+      const data = readLocalOrS3(userId === "default" ? "watched.json" : `watched_${userId}.json`, { items: [] });
       sendJson(res, 200, data);
       return;
     }
     if (req.method === "POST") {
       let body = "";
       req.on("data", (chunk) => (body += chunk));
-      req.on("end", () => {
+      req.on("end", async () => {
         try {
           const payload = JSON.parse(body || '{"items":[]}');
-          saveAndSyncToS3(filename, payload);
-          saveAndSyncToS3("watched.json", payload);
-          sendJson(res, 200, { success: true, count: payload.items?.length || 0, s3Synced: Boolean(S3_BUCKET_NAME) });
+          const items = Array.isArray(payload.items) ? payload.items : [];
+          if (dbPool) {
+            if (!dbReady) await initDatabase(2);
+            await dbPool.query(
+              `INSERT INTO user_lists (user_id, list_type, items, updated_at)
+               VALUES ($1, 'watched', $2::jsonb, NOW())
+               ON CONFLICT (user_id, list_type) DO UPDATE SET items = EXCLUDED.items, updated_at = NOW()`,
+              [userId, JSON.stringify(items)]
+            );
+            sendJson(res, 200, { success: true, count: items.length, storage: "RDS_POSTGRES" });
+            return;
+          }
+          fs.writeFileSync(path.join(DATA_DIR, `watched_${userId}.json`), JSON.stringify({ items }, null, 2), "utf8");
+          sendJson(res, 200, { success: true, count: items.length, storage: "LOCAL_JSON" });
         } catch {
           sendJson(res, 400, { error: "Format JSON invalide" });
         }
@@ -1233,8 +1402,37 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === "/api/sync/profile" || pathname === "/api/user/profile") {
     const userId = parsedUrl.searchParams.get("userId") || "default";
-    const filename = userId === "default" ? "profile.json" : `profile_${userId}.json`;
     if (req.method === "GET") {
+      if (dbPool) {
+        try {
+          if (!dbReady) await initDatabase(2);
+          const r = await dbPool.query("SELECT * FROM profiles WHERE user_id = $1", [userId]);
+          if (r.rows.length > 0) {
+            const row = r.rows[0];
+            const profile = {
+              ...(row.profile_data || {}),
+              id: row.id || `prof-${userId}`,
+              user_id: row.user_id,
+              display_name: row.display_name,
+              bio: row.bio,
+              date_of_birth: row.date_of_birth,
+              avatar_url: row.avatar_url,
+              favorite_genres: row.favorite_genres || [],
+              favorite_titles: row.favorite_titles || [],
+              is_public: row.is_public,
+              created_at: row.created_at,
+              updated_at: row.updated_at,
+            };
+            sendJson(res, 200, { profile });
+            return;
+          }
+          sendJson(res, 200, { profile: null });
+          return;
+        } catch (err) {
+          console.warn("[Profile GET RDS Error]", err.message);
+        }
+      }
+      const filename = userId === "default" ? "profile.json" : `profile_${userId}.json`;
       const data = readLocalOrS3(filename, null) || readLocalOrS3("profile.json", null);
       sendJson(res, 200, { profile: data });
       return;
@@ -1242,23 +1440,67 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST") {
       let body = "";
       req.on("data", (chunk) => (body += chunk));
-      req.on("end", () => {
+      req.on("end", async () => {
         try {
           const payload = JSON.parse(body || "{}");
           const targetUserId = payload.user_id || userId;
-          saveAndSyncToS3(`profile_${targetUserId}.json`, payload);
-          saveAndSyncToS3("profile.json", payload);
-          if (payload.avatar_url) {
+          let avatarS3Key = null;
+          let storedAvatarUrl = payload.avatar_url || null;
+
+          // Les images binaires de profil restent stockees dans S3 (usage reel S3)
+          if (payload.avatar_url && typeof payload.avatar_url === "string" && payload.avatar_url.startsWith("data:image/")) {
             saveAndSyncImageToS3(targetUserId, payload.avatar_url);
             saveAndSyncImageToS3("default", payload.avatar_url);
+            const extMatch = payload.avatar_url.match(/^data:image\/([a-zA-Z0-9+]+);/);
+            const ext = extMatch ? (extMatch[1].toLowerCase() === "jpeg" ? "jpg" : extMatch[1].toLowerCase()) : "png";
+            avatarS3Key = `user_data/avatars/avatar_${targetUserId}.${ext}`;
+            storedAvatarUrl = `/api/user/avatar?userId=${encodeURIComponent(targetUserId)}`;
             if (payload.display_name) {
               const cleanName = payload.display_name.trim().toLowerCase().replace(/[^a-zA-Z0-9_-]/g, "");
               if (cleanName) saveAndSyncImageToS3(cleanName, payload.avatar_url);
             }
           }
-          sendJson(res, 200, { success: true, s3Synced: Boolean(S3_BUCKET_NAME) });
-        } catch {
-          sendJson(res, 400, { error: "Format JSON invalide" });
+
+          if (dbPool) {
+            if (!dbReady) await initDatabase(2);
+            const profileData = { ...payload, avatar_url: storedAvatarUrl };
+            await dbPool.query(
+              `INSERT INTO profiles (user_id, id, display_name, bio, date_of_birth, avatar_s3_key, avatar_url, favorite_genres, favorite_titles, is_public, profile_data, updated_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, $11::jsonb, NOW())
+               ON CONFLICT (user_id) DO UPDATE SET
+                 display_name = EXCLUDED.display_name,
+                 bio = EXCLUDED.bio,
+                 date_of_birth = EXCLUDED.date_of_birth,
+                 avatar_s3_key = COALESCE(EXCLUDED.avatar_s3_key, profiles.avatar_s3_key),
+                 avatar_url = COALESCE(EXCLUDED.avatar_url, profiles.avatar_url),
+                 favorite_genres = EXCLUDED.favorite_genres,
+                 favorite_titles = EXCLUDED.favorite_titles,
+                 is_public = EXCLUDED.is_public,
+                 profile_data = EXCLUDED.profile_data,
+                 updated_at = NOW()`,
+              [
+                targetUserId,
+                payload.id || `prof-${targetUserId}`,
+                payload.display_name || null,
+                payload.bio || null,
+                payload.date_of_birth || null,
+                avatarS3Key,
+                storedAvatarUrl,
+                JSON.stringify(payload.favorite_genres || []),
+                JSON.stringify(payload.favorite_titles || []),
+                payload.is_public !== undefined ? Boolean(payload.is_public) : true,
+                JSON.stringify(profileData),
+              ]
+            );
+            sendJson(res, 200, { success: true, storage: "RDS_POSTGRES", s3AvatarSynced: Boolean(S3_BUCKET_NAME && avatarS3Key), profile: { ...profileData, user_id: targetUserId } });
+            return;
+          }
+
+          fs.writeFileSync(path.join(DATA_DIR, `profile_${targetUserId}.json`), JSON.stringify(payload, null, 2), "utf8");
+          sendJson(res, 200, { success: true, storage: "LOCAL_JSON", s3Synced: Boolean(S3_BUCKET_NAME) });
+        } catch (err) {
+          console.error("[Profile POST Error]", err.message);
+          sendJson(res, 400, { error: "Format JSON invalide ou erreur RDS" });
         }
       });
       return;
