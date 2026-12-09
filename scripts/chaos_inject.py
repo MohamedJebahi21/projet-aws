@@ -49,9 +49,10 @@ def inject_alter_health_path():
     tg_arn = matching[0]["TargetGroupArn"]
     elbv2.modify_target_group(
         TargetGroupArn=tg_arn,
-        HealthCheckPath="/erreur-panne-provoquee-404"
+        HealthCheckPath="/erreur-panne-provoquee-404",
+        Matcher={"HttpCode": "204"}
     )
-    print(f"[OK] Panne injectee : HealthCheckPath modifie vers /erreur-panne-provoquee-404 sur {matching[0]['TargetGroupName']}.")
+    print(f"[OK] Panne injectee : HealthCheckPath modifie vers /erreur-panne-provoquee-404 (code attendu 204) sur {matching[0]['TargetGroupName']}.")
     print("Symptome attendu : Toutes les cibles deviennent 'Unhealthy', l'alarme CloudWatch 'cinetrekker-dev-alarm-unhealthy-hosts' se declenche, l'ALB renvoie 502/503.")
 
 def inject_deregister_target():

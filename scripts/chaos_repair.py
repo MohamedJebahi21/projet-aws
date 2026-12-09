@@ -27,7 +27,8 @@ def repair_health_path():
 
     elbv2.modify_target_group(
         TargetGroupArn=tg_arn,
-        HealthCheckPath="/health"
+        HealthCheckPath="/health",
+        Matcher={"HttpCode": "200"}
     )
     print("[OK] Reparation terminee : HealthCheckPath restaure a '/health'. Les cibles vont redevenir saines.")
 

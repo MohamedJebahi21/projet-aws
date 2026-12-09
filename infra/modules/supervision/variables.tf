@@ -29,6 +29,12 @@ variable "scale_out_policy_arn" {
   default     = ""
 }
 
+variable "scale_in_policy_arn" {
+  description = "ARN de la politique de Scale-In pour réduire le nombre d'instances quand la charge redescend"
+  type        = string
+  default     = ""
+}
+
 variable "tags" {
   description = "Étiquettes par défaut"
   type        = map(string)

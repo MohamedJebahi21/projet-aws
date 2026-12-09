@@ -7,12 +7,14 @@
 ## 1. Identification
 * **Titre du projet** : Déploiement Résilient d'une Infrastructure Web 3-Tiers pour la Plateforme CineTrekker
 * **Membres du groupe** :
-  * LAMERI Mohamed (Responsable Cloud / IaC Terraform)
-  * Membre 2 (DevOps / Automatisation)
-  * Membre 3 (Sécurité / Supervision)
-* **Dépôt Git** : `projet-aws-cinetrekker-3tiers` (Dépôt Git local versionné avec arborescence normalisée)
-* **Compte porteur désigné** : Compte principal AWS Academy (`556007578868`), rôle assumé `LabRole`.
-* **Ordre de bascule (failover budget)** : Compte Membre 1 -> Compte Membre 2 -> Compte Membre 3.
+  * **JEBAHI Mohamed** (Product Owner & Lead Développeur Applicatif — React 19 / Node.js / RDS / S3)
+  * **LAAMERI Mohamed** (Scrum Master & Lead Cloud Architect — IaC Terraform VPC / ALB / ASG)
+  * **KAHLA Salma** (Sécurité Cloud & Persistance des Données — Security Groups, RDS privé, Snapshots & Restauration, S3)
+  * **CHAIBI Arij** (DevOps & Automatisation — Déploiement 1-clic, Destruction, Rolling Update & Tests de charge)
+  * **KHARRAT Mouheddin** (Supervision CloudWatch, SRE & Diagrammes UML 2.5)
+* **Dépôt Git** : `https://github.com/MohamedJebahi21/projet-aws.git` (Dépôt Git versionné avec arborescence normalisée)
+* **Compte porteur désigné** : Compte principal AWS Academy (`556007578868` / `766734107199`), rôle assumé `LabRole`.
+* **Ordre de bascule (failover budget)** : Compte Mohamed Jebahi -> Compte Mohamed Laameri -> Compte Salma Kahla -> Compte Arij Chaibi -> Compte Mouheddin Kharrat.
 
 ---
 
@@ -23,9 +25,9 @@
   Application web monopage moderne développée en React 19 / TypeScript / Vite, servie par un serveur Node.js optimisé en architecture Web 3-tiers stateless hautement disponible avec route de santé (`/health`).
 * **Composants applicatifs et rôle de chacun** :
   * **Front-end** : Interface Web monopage réactive (React 19 / TypeScript / Vite / Tailwind UI) avec mode sombre, carrousels, filtres et lecteur de bandes-annonces.
-  * **Back-end / Serveur Web** : Serveur HTTP Node.js natif léger gérant le routage SPA, la compression, les contrôles de santé (`/health`) et l'accès sécurisé aux données.
-  * **Base de données** : Amazon RDS PostgreSQL managé en sous-réseau privé multi-AZ garantissant la persistance relationnelle et l'intégrité transactionnelle.
-  * **Stockage Objet** : Amazon S3 pour l'archivage chiffré des artefacts applicatifs (`cinetrekker.tar.gz`) et des secrets d'infrastructure.
+  * **Back-end / Serveur Web** : Serveur HTTP Node.js ESM (`app/server.js`) gérant le routage SPA, la compression Gzip, le proxy TMDB avec cache LRU, les contrôles de santé SQL (`/health`), l'authentification native et la persistance relationnelle.
+  * **Base de données** : Amazon RDS PostgreSQL 15 managé en sous-réseau privé Multi-AZ garantissant la persistance relationnelle réelle des utilisateurs (`users`), profils (`profiles`) et listes personnelles (`user_lists` : *Watchlist* & *Watched*), avec sauvegardes automatiques et restauration par snapshot (`scripts/demo_rds_backup_restore.ps1`).
+  * **Stockage Objet** : Amazon S3 (chiffré SSE-S3 AES-256, accès public bloqué) pour les artefacts applicatifs (`cinetrekker.tar.gz`), le secret RDS chiffré, le stockage binaire automatique des **photos de profil utilisateurs** (`user_data/avatars/` & `user_data/profile_pictures/`) et les exports de listes (`/api/s3/export`).
 
 ---
 

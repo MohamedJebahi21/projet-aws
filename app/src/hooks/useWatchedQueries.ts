@@ -22,27 +22,31 @@ function getLocalWatched(userId?: string): UserMediaItem[] {
   }
 }
 
-function saveLocalWatched(items: UserMediaItem[], userId?: string) {
+function writeLocalWatchedCache(items: UserMediaItem[], userId?: string) {
   try {
     const serialized = JSON.stringify(items);
     if (userId) {
       localStorage.setItem(`${WATCHED_OFFLINE_CACHE_PREFIX}${userId}`, serialized);
+    } else {
+      localStorage.setItem(WATCHED_STORAGE_ID, serialized);
     }
-    localStorage.setItem(WATCHED_STORAGE_ID, serialized);
-
-    // Asynchronously push to backend to backup in S3
-    fetch('/api/sync/watched', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items, userId: userId || 'local', updatedAt: new Date().toISOString() }),
-    }).catch(() => {});
   } catch (e) {
-    console.warn('[Watched] Local save error:', e);
+    console.warn('[Watched] Local cache write error:', e);
   }
 }
 
+function saveLocalWatched(items: UserMediaItem[], userId?: string) {
+  writeLocalWatchedCache(items, userId);
+  const targetUser = userId || 'default';
+  fetch(`/api/user/watched?userId=${encodeURIComponent(targetUser)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items, userId: targetUser, updatedAt: new Date().toISOString() }),
+  }).catch(() => {});
+}
+
 /**
- * Hook to fetch watched items from Supabase, local backend or localStorage
+ * Hook to fetch watched items from AWS RDS PostgreSQL, Supabase, or localStorage fallback
  */
 export function useWatchedQuery() {
   const { user } = useAuth();
@@ -50,10 +54,22 @@ export function useWatchedQuery() {
   return useQuery({
     queryKey: [WATCHED_QUERY_ID, user?.id],
     queryFn: async () => {
-      // 1. Initial items from localStorage for immediate load
-      let localItems = getLocalWatched(user?.id);
+      // 1. AWS 3-Tiers Mode: RDS PostgreSQL is primary source of truth for authenticated users
+      if (user && !isSupabaseConfigured()) {
+        try {
+          const res = await fetch(`/api/user/watched?userId=${encodeURIComponent(user.id)}`);
+          if (res.ok) {
+            const json = await res.json();
+            const items = (Array.isArray(json.items) ? json.items : []) as UserMediaItem[];
+            writeLocalWatchedCache(items, user.id);
+            return items;
+          }
+        } catch {}
+        return getLocalWatched(user.id);
+      }
 
       // 2. If Supabase configured, attempt Supabase
+      let localItems = getLocalWatched(user?.id);
       if (user && isSupabaseConfigured()) {
         try {
           const { data, error } = await supabase
@@ -73,26 +89,12 @@ export function useWatchedQuery() {
               addedAt: item.watched_at,
               watchedAt: item.watched_at,
             })) as UserMediaItem[];
-            saveLocalWatched(mapped, user.id);
+            writeLocalWatchedCache(mapped, user.id);
             return mapped;
           }
         } catch (error) {
           logSupabaseIssue('watched query fallback', error);
         }
-      }
-
-      // 3. Fallback: try backend API (synced with S3)
-      if (localItems.length === 0) {
-        try {
-          const res = await fetch('/api/sync/watched');
-          if (res.ok) {
-            const json = await res.json();
-            if (Array.isArray(json.items) && json.items.length > 0) {
-              localItems = json.items;
-              saveLocalWatched(localItems, user?.id);
-            }
-          }
-        } catch {}
       }
 
       return localItems;
@@ -122,10 +124,6 @@ export function useAddToWatched() {
       const validatedNote = validateNote(params.note);
       const validatedRating = validateRating(params.rating);
 
-      const currentList = getLocalWatched(user?.id);
-      const filtered = currentList.filter(
-        item => !(item.mediaId === params.mediaId && item.mediaType === params.mediaType)
-      );
       const newItem: UserMediaItem = {
         id: `${params.mediaType}-${params.mediaId}`,
         mediaId: params.mediaId,
@@ -137,6 +135,30 @@ export function useAddToWatched() {
         addedAt: new Date().toISOString(),
         watchedAt: new Date().toISOString(),
       };
+
+      if (user && !isSupabaseConfigured()) {
+        try {
+          const res = await fetch(`/api/user/watched?userId=${encodeURIComponent(user.id)}`);
+          const json = res.ok ? await res.json() : { items: getLocalWatched(user.id) };
+          const existing: UserMediaItem[] = Array.isArray(json.items) ? json.items : [];
+          const updatedList = [
+            ...existing.filter(item => !(item.mediaId === params.mediaId && item.mediaType === params.mediaType)),
+            newItem,
+          ];
+          writeLocalWatchedCache(updatedList, user.id);
+          await fetch(`/api/user/watched?userId=${encodeURIComponent(user.id)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items: updatedList }),
+          });
+          return { ...params, rating: validatedRating, note: validatedNote };
+        } catch {}
+      }
+
+      const currentList = getLocalWatched(user?.id);
+      const filtered = currentList.filter(
+        item => !(item.mediaId === params.mediaId && item.mediaType === params.mediaType)
+      );
       const updatedList = [...filtered, newItem];
       saveLocalWatched(updatedList, user?.id);
 
@@ -193,7 +215,7 @@ export function useAddToWatched() {
     onSuccess: () => {
       toast({
         title: t('actions.watchedAdded', 'Saved to watched'),
-        description: 'Enregistré et sauvegardé dans Amazon S3',
+        description: 'Enregistré dans Amazon RDS PostgreSQL & S3',
       });
     },
     onSettled: () => {
@@ -213,6 +235,24 @@ export function useRemoveFromWatched() {
 
   return useMutation({
     mutationFn: async (params: { mediaId: number; mediaType: 'movie' | 'tv' }) => {
+      if (user && !isSupabaseConfigured()) {
+        try {
+          const res = await fetch(`/api/user/watched?userId=${encodeURIComponent(user.id)}`);
+          const json = res.ok ? await res.json() : { items: getLocalWatched(user.id) };
+          const existing: UserMediaItem[] = Array.isArray(json.items) ? json.items : [];
+          const updatedList = existing.filter(
+            item => !(item.mediaId === params.mediaId && item.mediaType === params.mediaType)
+          );
+          writeLocalWatchedCache(updatedList, user.id);
+          await fetch(`/api/user/watched?userId=${encodeURIComponent(user.id)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items: updatedList }),
+          });
+          return params;
+        } catch {}
+      }
+
       const currentList = getLocalWatched(user?.id);
       const updatedList = currentList.filter(
         item => !(item.mediaId === params.mediaId && item.mediaType === params.mediaType)
@@ -283,6 +323,26 @@ export function useUpdateWatched() {
       }
       if (params.updates.rating !== undefined) {
         validatedUpdates.rating = validateRating(params.updates.rating);
+      }
+
+      if (user && !isSupabaseConfigured()) {
+        try {
+          const res = await fetch(`/api/user/watched?userId=${encodeURIComponent(user.id)}`);
+          const json = res.ok ? await res.json() : { items: getLocalWatched(user.id) };
+          const existing: UserMediaItem[] = Array.isArray(json.items) ? json.items : [];
+          const updatedList = existing.map(item =>
+            item.mediaId === params.mediaId && item.mediaType === params.mediaType
+              ? { ...item, ...validatedUpdates }
+              : item
+          );
+          writeLocalWatchedCache(updatedList, user.id);
+          await fetch(`/api/user/watched?userId=${encodeURIComponent(user.id)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items: updatedList }),
+          });
+          return params;
+        } catch {}
       }
 
       const currentList = getLocalWatched(user?.id);

@@ -22,9 +22,22 @@ $AppDir = Join-Path $PSScriptRoot "..\app"
 Write-Host "`n[1/3] Compilation du code applicatif CineTrekker..." -ForegroundColor Yellow
 Push-Location $AppDir
 try {
+    if (-not (Test-Path "node_modules\pg")) {
+        npm install
+        if ($LASTEXITCODE -ne 0) { throw "Echec npm install." }
+    }
     npx vite build
     if ($LASTEXITCODE -ne 0) { throw "Echec de la compilation Vite." }
-    tar -czf cinetrekker.tar.gz dist server.js package.json
+    $TarItems = @(
+        "dist", "server.js", "package.json",
+        "node_modules/pg", "node_modules/pg-connection-string", "node_modules/pg-int8",
+        "node_modules/pg-pool", "node_modules/pg-protocol", "node_modules/pg-types",
+        "node_modules/pgpass", "node_modules/postgres-array", "node_modules/postgres-bytea",
+        "node_modules/postgres-date", "node_modules/postgres-interval",
+        "node_modules/split2", "node_modules/xtend"
+    )
+    if (Test-Path ".env") { $TarItems += ".env" }
+    tar -czf cinetrekker.tar.gz @TarItems
     if ($LASTEXITCODE -ne 0) { throw "Echec de la création de l'archive tar.gz." }
 } finally {
     Pop-Location

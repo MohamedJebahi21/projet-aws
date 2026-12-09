@@ -39,6 +39,10 @@ try:
         waiter = rds.get_waiter('db_instance_deleted')
         waiter.wait(DBInstanceIdentifier=name, WaiterConfig={'Delay': 15, 'MaxAttempts': 35})
         print(f'RDS {name} supprimee avec succes.')
+    snaps = [s['DBSnapshotIdentifier'] for s in rds.describe_db_snapshots(SnapshotType='manual').get('DBSnapshots', []) if any(p in s['DBSnapshotIdentifier'] for p in ['demo-backup-', 'cinetrekker-dev'])]
+    for snap in snaps:
+        print(f'Nettoyage du snapshot manuel ({snap})...')
+        rds.delete_db_snapshot(DBSnapshotIdentifier=snap)
 except Exception as e:
     pass
 "@

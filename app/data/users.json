@@ -1,0 +1,14 @@
+{
+  "users": [
+    {
+      "id": "aws-user-mwmu17y5zu0q",
+      "email": "awstest99@test.com",
+      "password": "Test123!",
+      "user_metadata": {
+        "full_name": "awstest99",
+        "username": "awstest99"
+      },
+      "created_at": "2026-11-19T00:49:06.173Z"
+    }
+  ]
+}

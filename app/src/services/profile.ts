@@ -1,3 +1,4 @@
+import { isSupabaseConfigured } from "@/lib/envValidation";
 import { loadSupabaseModule } from "@/lib/loadSupabaseModule";
 import { createLogger } from "@/lib/logger";
 import type { PersonDetails } from "@/services/tmdb";
@@ -111,8 +112,43 @@ const DEFAULT_PROFILE: Omit<UserProfile, "id" | "user_id"> = {
   updated_at: new Date().toISOString(),
 };
 
+function localProfileKey(userId: string) {
+  return `cinetrekker_profile_${userId}`;
+}
+
+function readCachedProfile(userId: string): UserProfile | null {
+  try {
+    const raw = localStorage.getItem(localProfileKey(userId));
+    return raw ? (JSON.parse(raw) as UserProfile) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedProfile(userId: string, profile: UserProfile): void {
+  try {
+    localStorage.setItem(localProfileKey(userId), JSON.stringify(profile));
+  } catch {}
+}
+
 export const profileService = {
   async getProfile(userId: string): Promise<UserProfile | null> {
+    if (!isSupabaseConfigured()) {
+      try {
+        const res = await fetch(`/api/user/profile?userId=${encodeURIComponent(userId)}`);
+        if (res.ok) {
+          const data = (await res.json()) as { profile?: UserProfile | null };
+          if (data.profile) {
+            writeCachedProfile(userId, data.profile);
+            return data.profile;
+          }
+        }
+      } catch (err) {
+        logger.warn("Profile fetch from AWS RDS failed; using localStorage cache", err);
+      }
+      return readCachedProfile(userId);
+    }
+
     try {
       const { supabase } = await loadSupabaseModule();
       const db = asProfileDatabase(supabase);
@@ -141,6 +177,35 @@ export const profileService = {
     userId: string,
     profile: Partial<UserProfile>,
   ): Promise<UserProfile> {
+    if (!isSupabaseConfigured()) {
+      const existing = await this.getProfile(userId);
+      const merged: UserProfile = {
+        id: existing?.id ?? `prof-${userId}`,
+        user_id: userId,
+        ...DEFAULT_PROFILE,
+        ...existing,
+        ...profile,
+        updated_at: new Date().toISOString(),
+      };
+      try {
+        const res = await fetch(`/api/user/profile?userId=${encodeURIComponent(userId)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(merged),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { profile?: UserProfile };
+          const saved = data.profile ?? merged;
+          writeCachedProfile(userId, saved);
+          return saved;
+        }
+      } catch (err) {
+        logger.warn("Profile save to AWS RDS/S3 failed; saving to localStorage cache", err);
+      }
+      writeCachedProfile(userId, merged);
+      return merged;
+    }
+
     try {
       const { supabase } = await loadSupabaseModule();
       const db = asProfileDatabase(supabase);
@@ -203,6 +268,12 @@ export const profileService = {
   },
 
   async initializeProfile(userId: string): Promise<UserProfile> {
+    if (!isSupabaseConfigured()) {
+      const existing = await this.getProfile(userId);
+      if (existing) return existing;
+      return this.saveProfile(userId, { created_at: new Date().toISOString() });
+    }
+
     try {
       const { supabase } = await loadSupabaseModule();
       const db = asProfileDatabase(supabase);
@@ -229,6 +300,11 @@ export const profileService = {
     userId: string,
     callback: (profile: UserProfile) => void,
   ) {
+    if (!isSupabaseConfigured()) {
+      return { unsubscribe: () => Promise.resolve("ok") } as unknown as ReturnType<
+        Awaited<ReturnType<typeof loadSupabaseModule>>["supabase"]["channel"]
+      >;
+    }
     const { supabase } = await loadSupabaseModule();
     return supabase
       .channel(`profiles_user_${userId}`)

@@ -652,9 +652,10 @@ export default function Profile() {
         favoriteGenres,
       });
 
-      // Save to Supabase if user is authenticated
+      // Save to RDS PostgreSQL + S3 (or Supabase if configured)
+      let nextAvatarUrl = profilePhoto;
       if (user?.id) {
-        await profileService.saveProfile(user.id, {
+        const savedProfile = await profileService.saveProfile(user.id, {
           display_name: validatedDisplayName || null,
           bio: sanitizedBio || null,
           date_of_birth: dateOfBirth || null,
@@ -664,29 +665,38 @@ export default function Profile() {
           is_public: isPublic,
           show_age: false,
         });
+        if (savedProfile?.avatar_url) {
+          nextAvatarUrl = savedProfile.avatar_url;
+          setProfilePhoto(nextAvatarUrl);
+        }
+      } else {
+        // Guest fallback sync to backend
+        fetch('/api/user/profile?userId=default', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: 'default',
+            displayName: validatedDisplayName,
+            bio: sanitizedBio,
+            dateOfBirth,
+            avatarUrl: profilePhoto,
+            favoriteGenres,
+            isPublic,
+            updatedAt: new Date().toISOString(),
+          }),
+        }).catch(() => {});
       }
 
-      // Sync to S3 backend (saves profile.json and avatar.jpg into S3)
-      fetch('/api/sync/profile', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: user?.id || 'local',
-          displayName: validatedDisplayName,
-          bio: sanitizedBio,
-          dateOfBirth,
-          avatarUrl: profilePhoto,
-          favoriteGenres,
-          isPublic,
-          updatedAt: new Date().toISOString()
-        })
-      }).catch(() => {});
+      if (nextAvatarUrl) {
+        if (user?.id) localStorage.setItem(`cinetrekker_avatar_${user.id}`, nextAvatarUrl);
+        localStorage.setItem("cinetrekker_avatar_default", nextAvatarUrl);
+      }
 
       setHasUnsavedChanges(false);
 
       // Update initial state to current state
       initialStateRef.current = {
-        profilePhoto: profilePhoto || "",
+        profilePhoto: nextAvatarUrl || "",
         dateOfBirth: dateOfBirth || "",
         displayName: validatedDisplayName || "",
         bio: sanitizedBio || "",
@@ -798,18 +808,16 @@ export default function Profile() {
             ),
           });
 
-          // Sync avatar update to backend / S3
-          fetch("/api/sync/profile", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              userId: user?.id || "local",
-              avatarUrl: dataUrl,
-              displayName,
-              bio,
-              updatedAt: new Date().toISOString(),
-            }),
-          }).catch(() => {});
+          // Immediately persist avatar image to Amazon S3 & reference in RDS PostgreSQL
+          if (user?.id) {
+            void profileService
+              .saveProfile(user.id, {
+                avatar_url: dataUrl,
+                display_name: displayName || null,
+                bio: bio || null,
+              })
+              .catch(() => {});
+          }
         };
         reader.readAsDataURL(file);
       } catch (error) {
@@ -823,24 +831,8 @@ export default function Profile() {
           variant: "destructive",
         });
       }
-
-      // Sync to S3 backend (saves profile.json and avatar.jpg into S3)
-      fetch('/api/sync/profile', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: user?.id || 'local',
-          displayName: validatedDisplayName,
-          bio: sanitizedBio,
-          dateOfBirth,
-          avatarUrl: profilePhoto,
-          favoriteGenres,
-          isPublic,
-          updatedAt: new Date().toISOString()
-        })
-      }).catch(() => {});
     },
-    [t, toast, user?.id],
+    [bio, displayName, t, toast, user?.id],
   );
 
   const handlePhotoChange = async (

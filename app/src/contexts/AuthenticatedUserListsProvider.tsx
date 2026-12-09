@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { HiddenRecommendation, UserMediaItem } from "@/types/media";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
+import { isSupabaseConfigured } from "@/lib/envValidation";
 import { validateNote, validateRating } from "@/lib/validation";
 import {
   useWatchlistQuery,
@@ -61,12 +62,26 @@ export function AuthenticatedUserListsProvider({
     HiddenRecommendation[]
   >([]);
 
+  const dedupeList = (items: UserMediaItem[]) => {
+    const map = new Map<string, UserMediaItem>();
+    for (const item of items) {
+      if (!item) continue;
+      const anyItem = item as unknown as Record<string, unknown>;
+      const mediaType = (item.mediaType || anyItem.media_type || anyItem.type || "movie") as "movie" | "tv";
+      const mediaId = Number(item.mediaId ?? anyItem.media_id ?? anyItem.id);
+      if (!isNaN(mediaId) && mediaId > 0) {
+        map.set(`${mediaType}-${mediaId}`, { ...item, mediaId, mediaType, id: `${mediaType}-${mediaId}` });
+      }
+    }
+    return Array.from(map.values());
+  };
+
   const watchlist = useMemo(
-    () => (user ? watchlistData || [] : guestWatchlist.items),
+    () => dedupeList(user ? watchlistData || [] : guestWatchlist.items),
     [guestWatchlist.items, user, watchlistData],
   );
   const watched = useMemo(
-    () => (user ? watchedData || [] : guestWatched.items),
+    () => dedupeList(user ? watchedData || [] : guestWatched.items),
     [guestWatched.items, user, watchedData],
   );
   const loading = user ? Boolean(watchlistLoading || watchedLoading) : false;
@@ -122,50 +137,84 @@ export function AuthenticatedUserListsProvider({
         let watchedSyncOk = true;
 
         if (guestWatchlistItems.length > 0) {
-          const rows = guestWatchlistItems.map((item) => ({
-            user_id: user.id,
-            media_id: item.mediaId,
-            media_type: item.mediaType,
-            added_at: item.addedAt || new Date().toISOString(),
-          }));
-
-          try {
-            const { error } = await supabase
-              .from("user_watchlist")
-              .upsert(rows, { onConflict: "user_id,media_id,media_type" });
-            if (error) {
+          if (!isSupabaseConfigured()) {
+            try {
+              const res = await fetch(`/api/user/watchlist?userId=${encodeURIComponent(user.id)}`);
+              const json = res.ok ? await res.json() : { items: [] };
+              const existing = Array.isArray(json.items) ? json.items : [];
+              const merged = dedupeList([...existing, ...guestWatchlistItems]);
+              await fetch(`/api/user/watchlist?userId=${encodeURIComponent(user.id)}`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ items: merged }),
+              });
+            } catch (error) {
               watchlistSyncOk = false;
-              logger.error("Error upserting watchlist during sync.", error);
+              logger.error("Watchlist RDS sync failed.", error);
             }
-          } catch (error) {
-            watchlistSyncOk = false;
-            logger.error("Watchlist sync failed.", error);
+          } else {
+            const rows = guestWatchlistItems.map((item) => ({
+              user_id: user.id,
+              media_id: item.mediaId,
+              media_type: item.mediaType,
+              added_at: item.addedAt || new Date().toISOString(),
+            }));
+
+            try {
+              const { error } = await supabase
+                .from("user_watchlist")
+                .upsert(rows, { onConflict: "user_id,media_id,media_type" });
+              if (error) {
+                watchlistSyncOk = false;
+                logger.error("Error upserting watchlist during sync.", error);
+              }
+            } catch (error) {
+              watchlistSyncOk = false;
+              logger.error("Watchlist sync failed.", error);
+            }
           }
         }
 
         if (guestWatchedItems.length > 0) {
-          const rows = guestWatchedItems.map((item) => ({
-            user_id: user.id,
-            media_id: item.mediaId,
-            media_type: item.mediaType,
-            rating: item.rating ?? null,
-            note: item.note ?? null,
-            status: item.status ?? "completed",
-            watched_at:
-              item.watchedAt || item.addedAt || new Date().toISOString(),
-          }));
-
-          try {
-            const { error } = await supabase
-              .from("user_watched")
-              .upsert(rows, { onConflict: "user_id,media_id,media_type" });
-            if (error) {
+          if (!isSupabaseConfigured()) {
+            try {
+              const res = await fetch(`/api/user/watched?userId=${encodeURIComponent(user.id)}`);
+              const json = res.ok ? await res.json() : { items: [] };
+              const existing = Array.isArray(json.items) ? json.items : [];
+              const merged = dedupeList([...existing, ...guestWatchedItems]);
+              await fetch(`/api/user/watched?userId=${encodeURIComponent(user.id)}`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ items: merged }),
+              });
+            } catch (error) {
               watchedSyncOk = false;
-              logger.error("Error upserting watched during sync.", error);
+              logger.error("Watched RDS sync failed.", error);
             }
-          } catch (error) {
-            watchedSyncOk = false;
-            logger.error("Watched sync failed.", error);
+          } else {
+            const rows = guestWatchedItems.map((item) => ({
+              user_id: user.id,
+              media_id: item.mediaId,
+              media_type: item.mediaType,
+              rating: item.rating ?? null,
+              note: item.note ?? null,
+              status: item.status ?? "completed",
+              watched_at:
+                item.watchedAt || item.addedAt || new Date().toISOString(),
+            }));
+
+            try {
+              const { error } = await supabase
+                .from("user_watched")
+                .upsert(rows, { onConflict: "user_id,media_id,media_type" });
+              if (error) {
+                watchedSyncOk = false;
+                logger.error("Error upserting watched during sync.", error);
+              }
+            } catch (error) {
+              watchedSyncOk = false;
+              logger.error("Watched sync failed.", error);
+            }
           }
         }
 

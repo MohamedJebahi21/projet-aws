@@ -84,11 +84,17 @@ def get_alarm_state():
         cw = boto3.client("cloudwatch", region_name="us-east-1")
         res = cw.describe_alarms(AlarmNames=[
             "cinetrekker-dev-alarm-high-traffic",
-            "cinetrekker-dev-alarm-high-cpu"
+            "cinetrekker-dev-alarm-high-cpu",
+            "cinetrekker-dev-alarm-low-cpu"
         ]).get("MetricAlarms", [])
         states = []
         for a in res:
-            tag = "Trafic" if "traffic" in a["AlarmName"] else "CPU"
+            if "traffic" in a["AlarmName"]:
+                tag = "Trafic"
+            elif "low-cpu" in a["AlarmName"]:
+                tag = "LowCPU"
+            else:
+                tag = "HighCPU"
             states.append(f"{tag}:{a.get('StateValue')}")
         return " | ".join(states) if states else "OK"
     except Exception:
@@ -261,6 +267,7 @@ if __name__ == "__main__":
     parser.add_argument("--url", default="auto", help="URL cible (par défaut : détection automatique de l'ALB)")
     parser.add_argument("--users", type=int, default=40, help="Nombre d'utilisateurs simultanés (ex: 40, 60)")
     parser.add_argument("--duration", type=int, default=75, help="Durée du test en secondes (défaut: 75)")
+    parser.add_argument("--asg", default="auto", help="Nom de l'Auto Scaling Group (auto par défaut)")
     args = parser.parse_args()
 
     target_url = args.url

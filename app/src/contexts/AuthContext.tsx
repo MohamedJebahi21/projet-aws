@@ -90,8 +90,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isSupabaseConfigured()) {
-      // Standalone Mode (AWS 3-Tiers architecture)
+      // Standalone Mode (AWS 3-Tiers architecture — RDS PostgreSQL Auth)
       try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const key = localStorage.key(i);
+          if (key && (key.startsWith("sb-") || key.includes("supabase"))) {
+            localStorage.removeItem(key);
+          }
+        }
         const saved = localStorage.getItem(LOCAL_SESSION_KEY);
         if (saved) {
           const parsed = JSON.parse(saved) as Session;
@@ -187,23 +193,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signUp = useCallback(async (email: string, code: string, options?: { username?: string }) => {
     if (!isSupabaseConfigured()) {
-      // Standalone Mode (AWS 3-Tiers RDS/Local Auth)
+      // Standalone Mode (AWS 3-Tiers RDS PostgreSQL Auth)
       try {
-        const localUser = createLocalUser(email, options?.username);
-        const localSession = createLocalSession(localUser);
-        localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(localSession));
-        localStorage.setItem(`cinetrekker_profile_${localUser.id}`, JSON.stringify({
-          id: localUser.id,
-          username: options?.username || email.split("@")[0],
-          display_name: options?.username || email.split("@")[0],
-          avatar_url: null,
-          created_at: new Date().toISOString(),
-        }));
-        setSession(localSession);
-        setUser(localUser);
+        const res = await fetch("/api/auth/signup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password: code, username: options?.username }),
+        });
+        const data = (await res.json()) as { session?: Partial<Session> & { user?: Partial<User> }; error?: string };
+        if (!res.ok) {
+          return { error: new Error(data.error || "Sign-up failed") };
+        }
+        const apiUser = data.session?.user;
+        const normalizedUser: User = {
+          ...createLocalUser(email, options?.username),
+          ...(apiUser as Partial<User>),
+          id: apiUser?.id || createLocalUser(email, options?.username).id,
+          email: apiUser?.email || email,
+        };
+        const awsSession: Session = {
+          ...createLocalSession(normalizedUser),
+          access_token: data.session?.access_token || `aws-session-token-${Date.now()}`,
+          user: normalizedUser,
+        };
+        localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(awsSession));
+        setSession(awsSession);
+        setUser(normalizedUser);
         return { error: null };
       } catch (e) {
-        return { error: toAuthError(e) };
+        // Fallback if running static dev client without Node backend
+        try {
+          const localUser = createLocalUser(email, options?.username);
+          const localSession = createLocalSession(localUser);
+          localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(localSession));
+          setSession(localSession);
+          setUser(localUser);
+          return { error: null };
+        } catch (fallbackErr) {
+          return { error: toAuthError(e || fallbackErr) };
+        }
       }
     }
 
@@ -226,16 +254,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signIn = useCallback(async (email: string, code: string) => {
     if (!isSupabaseConfigured()) {
-      // Standalone Mode (AWS 3-Tiers RDS/Local Auth)
+      // Standalone Mode (AWS 3-Tiers RDS PostgreSQL Auth)
       try {
-        const localUser = createLocalUser(email);
-        const localSession = createLocalSession(localUser);
-        localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(localSession));
-        setSession(localSession);
-        setUser(localUser);
+        const res = await fetch("/api/auth/signin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password: code }),
+        });
+        const data = (await res.json()) as { session?: Partial<Session> & { user?: Partial<User> }; error?: string };
+        if (!res.ok) {
+          return { error: new Error(data.error || "Invalid credentials") };
+        }
+        const apiUser = data.session?.user;
+        const normalizedUser: User = {
+          ...createLocalUser(email),
+          ...(apiUser as Partial<User>),
+          id: apiUser?.id || createLocalUser(email).id,
+          email: apiUser?.email || email,
+        };
+        const awsSession: Session = {
+          ...createLocalSession(normalizedUser),
+          access_token: data.session?.access_token || `aws-session-token-${Date.now()}`,
+          user: normalizedUser,
+        };
+        localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(awsSession));
+        setSession(awsSession);
+        setUser(normalizedUser);
         return { error: null };
       } catch (e) {
-        return { error: toAuthError(e) };
+        try {
+          const localUser = createLocalUser(email);
+          const localSession = createLocalSession(localUser);
+          localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(localSession));
+          setSession(localSession);
+          setUser(localUser);
+          return { error: null };
+        } catch (fallbackErr) {
+          return { error: toAuthError(e || fallbackErr) };
+        }
       }
     }
 
@@ -297,6 +353,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (error) {
           throw error;
         }
+      } else {
+        await fetch("/api/auth/signout", { method: "POST" }).catch(() => {});
       }
     } catch (error) {
       logger.warn("Sign out failed on the auth server; clearing the local session.", toAuthError(error));

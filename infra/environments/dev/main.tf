@@ -109,5 +109,6 @@ module "supervision" {
   target_group_arn_suffix = module.calcul.target_group_arn_suffix
   db_instance_id          = module.base_de_donnees.db_instance_id
   scale_out_policy_arn    = module.calcul.scale_out_policy_arn
+  scale_in_policy_arn     = module.calcul.scale_in_policy_arn
   tags                    = local.default_tags
 }

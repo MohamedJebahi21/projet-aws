@@ -27,9 +27,9 @@ L'application servant de charge de travail est **CineTrekker**, une plateforme w
      ▼ (Port 8080 HTTP via alb-sg)
 [ Auto Scaling Group EC2 (t3.micro) ] (Sous-réseaux Privés 1a & 1b - CineTrekker Node.js)
      │
-     ├──► [ Amazon RDS PostgreSQL 15 ] (Sous-réseaux Privés DB 1a & 1b via app-sg:5432)
-     ├──► [ Amazon S3 Gateway Endpoint ] (Artefacts cinetrekker.tar.gz, secret DB - 100% Gratuit)
-     └──► [ Instance NAT t3.micro ] (Accès sortant économique vers Internet)
+     ├──► [ Amazon RDS PostgreSQL 15 Multi-AZ ] (Sous-réseaux Privés DB 1a & 1b : tables users, profiles, user_lists)
+     ├──► [ Amazon S3 Gateway Endpoint ] (Artefacts, secret DB, photos de profil PNG/JPG & exports JSON - Gratuit)
+     └──► [ AWS Managed NAT Gateway ] (Accès sortant managé pour paquets Linux & API TMDB)
 ```
 
 ---
@@ -42,8 +42,12 @@ Conformément à la structure normalisée du projet :
 .
 ├── 1-DEPLOYER-PROJET-AWS.lnk     # Raccourci Bureau 1-Clic : Déploiement complet CineTrekker
 ├── 2-DETRUIRE-PROJET-AWS.lnk     # Raccourci Bureau 1-Clic : Destruction totale ($0.00)
-├── LANCER_DEPLOY_AWS.bat         # Batch Windows de lancement déploiement
-├── LANCER_DESTROY_AWS.bat        # Batch Windows de destruction propre
+├── LANCER_DEPLOY_AWS.bat         # Batch Windows de lancement déploiement 1-clic
+├── LANCER_DESTROY_AWS.bat        # Batch Windows de destruction propre 1-clic
+├── LANCER_DEMO_SNAPSHOT_RDS.bat  # Batch Windows L5 : Snapshot & Restauration RDS en direct
+├── LANCER_DEMO_L6.bat            # Batch Windows L6 : Logs CloudWatch, Alarmes live, SGs & Secrets
+├── LANCER_TEST_DE_CHARGE.bat     # Batch Windows de test de charge & Auto Scaling
+├── test_de_charge.bat            # Menu interactif multi-scénarios de test de charge ASG
 ├── README.md                     # Documentation d'exploitation et guide de démarrage
 ├── app/                          # Charge de travail applicative CineTrekker
 │   ├── dist/                     # Bundle React 19 / Vite optimisé
@@ -63,11 +67,18 @@ Conformément à la structure normalisée du projet :
 │   ├── deploy.ps1 / deploy.sh    # Reconstruction complète en 1 commande chronométrée (< 15 min)
 │   ├── destroy.ps1 / destroy.sh  # Destruction propre et arrêt immédiat de la facturation horaire
 │   ├── publish_version.ps1       # Rolling Update applicatif sans interruption de service
+│   ├── demo_rds_backup_restore.ps1 # Démo L5 : Sauvegardes RDS, Snapshot manuel & Restauration
+│   ├── demo_l6_live.py           # Démo L6 en direct : Logs App/Système, Alarmes live, SGs & Secrets
+│   ├── audit_secrets_git.py      # Audit L6 : Coffre S3, User Data EC2 et 100% de l'historique Git
 │   ├── load_test.py              # Test de charge (20 utilisateurs nominaux, 100 de pointe)
 │   ├── cost_report.py            # Audit de consommation et suivi du budget de 50$
 │   ├── chaos_inject.py           # Simulation des 7 pannes types de l'épreuve de Semaine 13
 │   └── compliance_audit.py       # Audit de conformité sécurité et étiquetage (Bonus Boto3 5%)
-└── docs/                         # Dossier d'architecture et livrables d'évaluation
+└── docs/                         # Dossier d'architecture, diagrammes UML 2.5 et présentation
+    ├── Cahier_des_Charges_CineTrekker.docx # Cahier des charges complet L1–L5 de l'équipe
+    ├── L6_supervision_securite.md # Dossier Livrable L6 (Logs App/Système, Alarmes live, SGs durcis, Secrets)
+    ├── diagrammes/               # Schémas Draw.io (aws_architecture.drawio, diagrammes.drawio UML 2.5)
+    ├── presentation/             # Support de soutenance (PPTX, PDF, exports PNG)
     ├── fiche-livrable-1.md       # Fiche officielle L1 complétée avec les 5 objectifs contractuels
     ├── architecture.md           # Dossier d'architecture complet et justifications
     ├── decisions.md              # Registre des Décisions d'Architecture (ADRs formalisés)
@@ -164,9 +175,22 @@ python .\scripts\chaos_inject.py health_path
 python .\scripts\chaos_repair.py health_path
 ```
 
-### Audit de Conformité et Sécurité (Bonus Boto3 5%)
+### Audit de Conformité, Durcissement Security Groups & Secrets (Livrable 6 & Bonus Boto3 5%)
 ```powershell
+# Audit des 8 contrôles sécurité / durcissement egress SGs / chiffrement / logs centralisés :
 python .\scripts\compliance_audit.py
+
+# Audit gestion des secrets S3, User Data EC2 et scan intégral de l'historique Git :
+python .\scripts\audit_secrets_git.py
+
+# Menu interactif de démonstration L6 en direct (Logs App/Système + Déclenchement live des 2+ alarmes) :
+python .\scripts\demo_l6_live.py menu
+```
+
+### Sauvegarde Automatisée, Snapshot Manuel & Restauration RDS (Livrable 5)
+```powershell
+# Vérifie l'isolation RDS, crée un snapshot manuel en direct, restaure une instance RDS privée et propose le nettoyage :
+.\scripts\demo_rds_backup_restore.ps1
 ```
 
 ---

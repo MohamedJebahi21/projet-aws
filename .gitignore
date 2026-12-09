@@ -55,3 +55,5 @@ scratch/
 # Fichiers temporaires système
 tmp/
 *.tmp
+__pycache__/
+*.pyc

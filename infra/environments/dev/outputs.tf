@@ -23,6 +23,16 @@ output "cloudwatch_dashboard" {
   value       = module.supervision.dashboard_name
 }
 
+output "cloudwatch_app_log_group" {
+  description = "Groupe CloudWatch Logs des journaux applicatifs (L6)"
+  value       = module.supervision.app_log_group_name
+}
+
+output "cloudwatch_system_log_group" {
+  description = "Groupe CloudWatch Logs des journaux système (L6)"
+  value       = module.supervision.system_log_group_name
+}
+
 output "nat_public_ip" {
   description = "IP publique élastique (EIP) de la NAT Gateway"
   value       = module.reseau.nat_public_ip

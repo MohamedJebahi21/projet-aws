@@ -14,10 +14,22 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_DIR="$SCRIPT_DIR/../app"
 TF_DIR="$SCRIPT_DIR/../infra/environments/dev"
 
-# 1. Compilation si archive absente
-if [ ! -f "$APP_DIR/cinetrekker.tar.gz" ]; then
-    echo -e "\n[1/4] Compilation du package CineTrekker..."
-    (cd "$APP_DIR" && npx vite build && tar -czf cinetrekker.tar.gz dist server.js package.json)
+# 1. Compilation si archive absente ou server.js modifié
+if [ ! -f "$APP_DIR/cinetrekker.tar.gz" ] || [ "$APP_DIR/server.js" -nt "$APP_DIR/cinetrekker.tar.gz" ]; then
+    echo -e "\n[1/4] Compilation du package CineTrekker (SPA + Node.js + Driver RDS pg)..."
+    (
+      cd "$APP_DIR"
+      if [ ! -d "node_modules/pg" ]; then npm install; fi
+      npx vite build
+      EXTRA_ENV=""
+      if [ -f ".env" ]; then EXTRA_ENV=".env"; fi
+      tar -czf cinetrekker.tar.gz dist server.js package.json $EXTRA_ENV \
+        node_modules/pg node_modules/pg-connection-string node_modules/pg-int8 \
+        node_modules/pg-pool node_modules/pg-protocol node_modules/pg-types \
+        node_modules/pgpass node_modules/postgres-array node_modules/postgres-bytea \
+        node_modules/postgres-date node_modules/postgres-interval \
+        node_modules/split2 node_modules/xtend
+    )
 else
     echo -e "\n[1/4] Archive CineTrekker présente."
 fi

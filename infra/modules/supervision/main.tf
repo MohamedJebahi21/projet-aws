@@ -1,20 +1,34 @@
 # ========================================================
-# MODULE SUPERVISION : CloudWatch Logs, Dashboard & Alarmes
-# Observabilité complète et diagnostic immédiat des pannes
+# MODULE SUPERVISION (LIVRABLE L6)
+# - Journalisation centralisée CloudWatch Logs (Applicatifs + Système)
+# - Alarmes CloudWatch déclenchables en direct pendant la présentation
+# - Tableau de bord unifié (Métriques Infra/RDS + Journaux en direct)
 # ========================================================
 
-# 1. Groupe de Logs CloudWatch (Rétention courte de 1 jour pour maîtriser les coûts)
+# 1a. Groupe de Logs CloudWatch — Journaux Applicatifs Node.js (/var/log/cinetrekker/app.log)
 resource "aws_cloudwatch_log_group" "app_logs" {
   name              = "/aws/ec2/${var.prefix}-app"
   retention_in_days = 1
 
   tags = merge(var.tags, {
-    Name = "${var.prefix}-cloudwatch-log-group"
+    Name    = "${var.prefix}-cloudwatch-app-logs"
+    LogType = "Application"
   })
 }
 
-# 2. Alarme 1 : Cibles Non Saines sur l'ALB (UnHealthyHostCount >= 1)
-# Déclenchable lors de l'épreuve de panne ou injection d'incident
+# 1b. Groupe de Logs CloudWatch — Journaux Système Linux (/var/log/messages, user-data.log, dnf.log)
+resource "aws_cloudwatch_log_group" "system_logs" {
+  name              = "/aws/ec2/${var.prefix}-system"
+  retention_in_days = 1
+
+  tags = merge(var.tags, {
+    Name    = "${var.prefix}-cloudwatch-system-logs"
+    LogType = "System"
+  })
+}
+
+# 2. Alarme 1 (Déclenchable en direct #1) : Cibles Non Saines sur l'ALB (UnHealthyHostCount >= 1)
+# Déclenchée en < 60s via : python scripts/chaos_inject.py health_path
 resource "aws_cloudwatch_metric_alarm" "unhealthy_targets" {
   alarm_name          = "${var.prefix}-alarm-unhealthy-hosts"
   comparison_operator = "GreaterThanOrEqualToThreshold"
@@ -24,7 +38,7 @@ resource "aws_cloudwatch_metric_alarm" "unhealthy_targets" {
   period              = 60
   statistic           = "Maximum"
   threshold           = 1
-  alarm_description   = "Alerte : Au moins une instance applicative echoue au controle de sante ALB"
+  alarm_description   = "Alerte L6 : Au moins une instance applicative echoue au controle de sante ALB (/health)"
   treat_missing_data  = "notBreaching"
 
   dimensions = {
@@ -37,8 +51,8 @@ resource "aws_cloudwatch_metric_alarm" "unhealthy_targets" {
   })
 }
 
-# 3. Alarme 2 : Utilisation CPU Élevée sur l'ASG (> 10%)
-# Déclenche l'ajout automatique d'une 3ème instance EC2 (Auto Scaling Scale-Out)
+# 3. Alarme 2 (Déclenchable en direct #2) : Utilisation CPU Élevée sur l'ASG (> 20%)
+# Adaptée aux instances t3.micro (2 vCPUs, Node.js mono-thread = 50% max, repos ~1%)
 resource "aws_cloudwatch_metric_alarm" "high_cpu" {
   alarm_name          = "${var.prefix}-alarm-high-cpu"
   comparison_operator = "GreaterThanThreshold"
@@ -47,8 +61,8 @@ resource "aws_cloudwatch_metric_alarm" "high_cpu" {
   namespace           = "AWS/EC2"
   period              = 60
   statistic           = "Average"
-  threshold           = 10
-  alarm_description   = "Alerte : La charge CPU moyenne du groupe Auto Scaling depasse le seuil actif"
+  threshold           = 20
+  alarm_description   = "Alerte L6 : La charge CPU moyenne de l'ASG depasse 20% (declenche Scale-Out)"
   treat_missing_data  = "notBreaching"
 
   dimensions = {
@@ -62,8 +76,8 @@ resource "aws_cloudwatch_metric_alarm" "high_cpu" {
   })
 }
 
-# 3b. Alarme 3 : Trafic Élevé sur l'ALB (> 100 requêtes / min)
-# Déclenche immédiatement l'Auto Scaling en moins de 60 secondes lors d'un test de charge
+# 4. Alarme 3 (Déclenchable en direct #3) : Pic de Trafic HTTP sur l'ALB (> 250 requêtes / min)
+# Déclenchée en ~60s lors d'un test de charge et active le Scale-Out ASG
 resource "aws_cloudwatch_metric_alarm" "high_traffic" {
   alarm_name          = "${var.prefix}-alarm-high-traffic"
   comparison_operator = "GreaterThanThreshold"
@@ -72,8 +86,8 @@ resource "aws_cloudwatch_metric_alarm" "high_traffic" {
   namespace           = "AWS/ApplicationELB"
   period              = 60
   statistic           = "Sum"
-  threshold           = 100
-  alarm_description   = "Alerte : Trafic eleve sur l'ALB (> 100 requetes/min), declenchement immediat de l'Auto Scaling"
+  threshold           = 250
+  alarm_description   = "Alerte L6 : Trafic eleve sur l'ALB (> 250 requetes/min), declenchement Auto Scaling"
   treat_missing_data  = "notBreaching"
 
   dimensions = {
@@ -87,7 +101,7 @@ resource "aws_cloudwatch_metric_alarm" "high_traffic" {
   })
 }
 
-# 4. Tableau de Bord Unifié CloudWatch (Dashboard)
+# 5. Tableau de Bord Unifié CloudWatch (Métriques 3-Tiers + Journaux Applicatifs & Système)
 resource "aws_cloudwatch_dashboard" "main" {
   dashboard_name = "${var.prefix}-supervision-dashboard"
 
@@ -164,6 +178,32 @@ resource "aws_cloudwatch_dashboard" "main" {
           ]
           period = 60
           region = "us-east-1"
+        }
+      },
+      {
+        type   = "log"
+        x      = 0
+        y      = 12
+        width  = 12
+        height = 6
+        properties = {
+          title  = "Journaux Applicatifs Centralisés (/aws/ec2/${var.prefix}-app)"
+          region = "us-east-1"
+          view   = "table"
+          query  = "SOURCE '/aws/ec2/${var.prefix}-app' | fields @timestamp, @logStream, @message | sort @timestamp desc | limit 50"
+        }
+      },
+      {
+        type   = "log"
+        x      = 12
+        y      = 12
+        width  = 12
+        height = 6
+        properties = {
+          title  = "Journaux Système Centralisés (/aws/ec2/${var.prefix}-system)"
+          region = "us-east-1"
+          view   = "table"
+          query  = "SOURCE '/aws/ec2/${var.prefix}-system' | fields @timestamp, @logStream, @message | sort @timestamp desc | limit 50"
         }
       }
     ]
