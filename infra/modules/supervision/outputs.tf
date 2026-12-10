@@ -3,6 +3,16 @@ output "dashboard_name" {
   value       = aws_cloudwatch_dashboard.main.dashboard_name
 }
 
+output "app_log_group_name" {
+  description = "Nom du groupe CloudWatch Logs applicatifs"
+  value       = aws_cloudwatch_log_group.app_logs.name
+}
+
+output "system_log_group_name" {
+  description = "Nom du groupe CloudWatch Logs système"
+  value       = aws_cloudwatch_log_group.system_logs.name
+}
+
 output "unhealthy_alarm_arn" {
   description = "ARN de l'alarme cibles non saines"
   value       = aws_cloudwatch_metric_alarm.unhealthy_targets.arn

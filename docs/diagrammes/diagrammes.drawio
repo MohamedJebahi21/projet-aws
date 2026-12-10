@@ -32,14 +32,8 @@
         <mxCell id="uc_search" value="Rechercher un film&#10;ou une série" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="1">
           <mxGeometry x="330" y="185" width="215" height="60" as="geometry" />
         </mxCell>
-        <mxCell id="uc_details" value="Consulter la fiche détaillée&#10;(Synopsis, Casting)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="1">
-          <mxGeometry x="330" y="275" width="215" height="65" as="geometry" />
-        </mxCell>
-        <mxCell id="uc_trailer" value="Visionner la&#10;bande-annonce" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="1">
-          <mxGeometry x="720" y="240" width="200" height="58" as="geometry" />
-        </mxCell>
-        <mxCell id="uc_episodes" value="Consulter les saisons&#10;et épisodes (Série)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="1">
-          <mxGeometry x="720" y="320" width="200" height="58" as="geometry" />
+        <mxCell id="uc_details" value="Consulter la fiche détaillée&#10;(Synopsis, Casting, Trailers, Épisodes)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="330" y="275" width="225" height="68" as="geometry" />
         </mxCell>
         <mxCell id="uc_login" value="S'authentifier&#10;(Inscription / Connexion)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" vertex="1" parent="1">
           <mxGeometry x="720" y="515" width="210" height="65" as="geometry" />
@@ -83,10 +77,7 @@
         <mxCell id="tmdb_a1" value="" style="endArrow=none;html=1;strokeWidth=1.2;strokeColor=#333333;" edge="1" parent="1" source="uc_search" target="act_tmdb">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="tmdb_a2" value="" style="endArrow=none;html=1;strokeWidth=1.2;strokeColor=#333333;" edge="1" parent="1" source="uc_trailer" target="act_tmdb">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="tmdb_a3" value="" style="endArrow=none;html=1;strokeWidth=1.2;strokeColor=#333333;" edge="1" parent="1" source="uc_episodes" target="act_tmdb">
+        <mxCell id="tmdb_a2" value="" style="endArrow=none;html=1;strokeWidth=1.2;strokeColor=#333333;" edge="1" parent="1" source="uc_details" target="act_tmdb">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="s3_a0" value="" style="endArrow=none;html=1;strokeWidth=1.2;strokeColor=#333333;" edge="1" parent="1" source="uc_login" target="act_s3">
@@ -99,12 +90,6 @@
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="s3_a3" value="" style="endArrow=none;html=1;strokeWidth=1.2;strokeColor=#333333;" edge="1" parent="1" source="uc_export" target="act_s3">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="ext_trailer" value="&lt;&lt;extend&gt;&gt;" style="endArrow=open;dashed=1;html=1;strokeWidth=1.2;strokeColor=#1d4ed8;fontSize=10;" edge="1" parent="1" source="uc_trailer" target="uc_details">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="ext_episodes" value="&lt;&lt;extend&gt;&gt;" style="endArrow=open;dashed=1;html=1;strokeWidth=1.2;strokeColor=#1d4ed8;fontSize=10;" edge="1" parent="1" source="uc_episodes" target="uc_details">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="inc_1" value="&lt;&lt;include&gt;&gt;" style="endArrow=open;dashed=1;html=1;strokeWidth=1.2;strokeColor=#15803d;fontSize=10;" edge="1" parent="1" source="uc_watchlist" target="uc_login">

@@ -24,13 +24,15 @@ variable "db_instance_id" {
 }
 
 variable "scale_out_policy_arn" {
-  description = "ARN de la politique de scale-out à déclencher quand CPU > 70%"
+  description = "ARN de la politique de Scale-Out pour déclencher l'ajout d'instances"
   type        = string
+  default     = ""
 }
 
 variable "scale_in_policy_arn" {
-  description = "ARN de la politique de scale-in à déclencher quand CPU < 30%"
+  description = "ARN de la politique de Scale-In pour réduire le nombre d'instances quand la charge redescend"
   type        = string
+  default     = ""
 }
 
 variable "tags" {
