@@ -21,6 +21,7 @@ import crypto from "node:crypto";
 import { exec, execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { createClient } from "redis";
 
 const { Pool } = pg;
 
@@ -70,6 +71,30 @@ const DB_PASSWORD = process.env.DB_PASSWORD || "";
 
 let dbPool = null;
 let dbReady = false;
+
+// ── Redis Cache Client (Avatar caching pour reduire la latence S3) ───────────
+const REDIS_URL = process.env.REDIS_URL || "redis://127.0.0.1:6379";
+let redisClient = null;
+let redisReady = false;
+
+async function initRedis() {
+  try {
+    redisClient = createClient({
+      url: REDIS_URL,
+      socket: { connectTimeout: 2000, reconnectStrategy: (retries) => (retries > 5 ? false : 2000) },
+    });
+    redisClient.on("error", () => { redisReady = false; });
+    redisClient.on("ready", () => {
+      redisReady = true;
+      console.log(`[Redis Cache] Connected on ${REDIS_URL}`);
+    });
+    await redisClient.connect();
+  } catch {
+    redisReady = false;
+  }
+}
+
+initRedis();
 
 if (DB_HOST && DB_PASSWORD) {
   dbPool = new Pool({
@@ -161,8 +186,21 @@ function saveAndSyncImageToS3(userId, dataUrl) {
     const ext = mimeSubtype === "jpeg" ? "jpg" : mimeSubtype;
     const buffer = Buffer.from(matches[2], "base64");
     const filename = `avatar_${userId}.${ext}`;
+    for (const oldExt of ["png", "jpg", "jpeg", "webp"]) {
+      if (oldExt !== ext) {
+        try { fs.unlinkSync(path.join(DATA_DIR, `avatar_${userId}.${oldExt}`)); } catch {}
+      }
+    }
     const localFile = path.join(DATA_DIR, filename);
     fs.writeFileSync(localFile, buffer);
+    // Mettre en cache immediatement dans Redis (TTL 24h) pour eviter de solliciter S3
+    if (redisClient && redisReady) {
+      const mime = ext === "jpg" ? "image/jpeg" : `image/${ext}`;
+      redisClient
+        .set(`avatar:${userId}`, JSON.stringify({ mime, data: matches[2] }), { EX: 86400 })
+        .then(() => console.log(`[Redis Cache] Cached avatar:${userId} (${mime})`))
+        .catch(() => {});
+    }
     if (S3_BUCKET_NAME) {
       // 1. Sauvegarde dans user_data/avatars/
       const s3Key1 = `user_data/avatars/${filename}`;
@@ -711,7 +749,8 @@ async function fetchFromUpstream(endpoint, searchParams) {
 
   const upstreamProxyEndpoint = process.env.UPSTREAM_TMDB_PROXY_URL || "";
   const upstreamProxyAuth = process.env.UPSTREAM_TMDB_PROXY_KEY || "";
-  const tmdbApiKey = process.env.TMDB_API_KEY || "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJhMjlkMzUyYmMyNjdhMmE0ZTRjYzNjZWNhODExYjU1ZiIsIm5iZiI6MTc5NTA1NzA4Ni4xODMsInN1YiI6IjZhZmU2NWJlYWVkYTE4MzM5MjdmZGY3NSIsInNjb3BlcyI6WyJhcGlfcmVhZCJdLCJ2ZXJzaW9uIjoxfQ.f-TvcFKsuPQEbg61JRGkUBaaIpOq94iJQpFVHDmJ3a8";
+  // L6 Securite des secrets : aucune cle API ou JWT en dur dans le code source (lu uniquement via variable d'environnement)
+  const tmdbApiKey = process.env.TMDB_API_KEY || "";
 
   // 1. Direct TMDB API key if present
   if (tmdbApiKey) {
@@ -773,9 +812,31 @@ async function fetchFromUpstream(endpoint, searchParams) {
   return null;
 }
 
+let lastHealthLogAt = 0;
+
 const server = http.createServer(async (req, res) => {
+  const reqStart = Date.now();
   const parsedUrl = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   const pathname = decodeURIComponent(parsedUrl.pathname);
+
+  // Journalisation applicative centralisee (remontee dans CloudWatch Logs /aws/ec2/cinetrekker-dev-app)
+  res.on("finish", () => {
+    const durationMs = Date.now() - reqStart;
+    if (pathname === "/health" || pathname === "/api/health") {
+      if (res.statusCode !== 200 || Date.now() - lastHealthLogAt >= 60000) {
+        lastHealthLogAt = Date.now();
+        console.log(
+          `[HEALTH] ${new Date().toISOString()} instance=${cachedMetadata.instanceId} az=${cachedMetadata.availabilityZone} status=${res.statusCode} rds=${dbPool ? (dbReady ? "CONNECTED" : "ERROR") : "LOCAL"} (${durationMs}ms)`
+        );
+      }
+      return;
+    }
+    if (pathname.startsWith("/api/") || res.statusCode >= 400) {
+      console.log(
+        `[APP-HTTP] ${new Date().toISOString()} instance=${cachedMetadata.instanceId} az=${cachedMetadata.availabilityZone} ${req.method} ${pathname} -> ${res.statusCode} (${durationMs}ms)`
+      );
+    }
+  });
 
   // 1. ALB Health Check (/health & /api/health)
   if (pathname === "/health" || pathname === "/api/health") {
@@ -788,15 +849,19 @@ const server = http.createServer(async (req, res) => {
         dbReady = true;
       } catch {
         dbStatus = "ERROR";
+        dbReady = false;
       }
     }
-    sendJson(res, 200, {
-      status: "UP",
+    const strictCheck = parsedUrl.searchParams.get("strict") === "true";
+    const httpCode = strictCheck && dbStatus === "ERROR" ? 503 : 200;
+    sendJson(res, httpCode, {
+      status: httpCode === 200 ? "UP" : "DOWN",
       app: "cinetrekker",
       service: "cinetrekker-web-alb",
       availabilityZone: meta.availabilityZone,
       instanceId: meta.instanceId,
       database: dbStatus,
+      redis: redisReady ? "CONNECTED" : "DISABLED",
       s3: S3_BUCKET_NAME ? "READY" : "LOCAL_SIMULATED",
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
@@ -838,6 +903,34 @@ const server = http.createServer(async (req, res) => {
       databaseEngine: "PostgreSQL 15.13",
       databaseConnected: Boolean(dbPool && dbReady),
       tier: "Production Multi-AZ",
+      timestamp: new Date().toISOString(),
+    });
+    return;
+  }
+
+  // 3b. Stress Test Endpoint (/api/stress) pour declencher l'Auto Scaling sans bloquer /health
+  if (pathname === "/api/stress") {
+    const durationMs = Math.min(Math.max(parseInt(parsedUrl.searchParams.get("duration") || "120", 10), 10), 400);
+    let burned = 0;
+    let counter = 0;
+    while (burned < durationMs) {
+      const sliceStart = Date.now();
+      const sliceLen = Math.min(15, durationMs - burned);
+      while (Date.now() - sliceStart < sliceLen) {
+        counter += Math.sqrt(Math.random()) * Math.sin(Math.random());
+      }
+      burned += sliceLen;
+      if (burned < durationMs) {
+        await new Promise((r) => setImmediate(r));
+      }
+    }
+    const meta = await fetchAwsMetadata();
+    sendJson(res, 200, {
+      status: "STRESSED",
+      durationMs,
+      computedCycles: Math.round(counter),
+      instanceId: meta.instanceId,
+      availabilityZone: meta.availabilityZone,
       timestamp: new Date().toISOString(),
     });
     return;
@@ -1375,9 +1468,29 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // 7b. Endpoint pour servir directement l'avatar en binaire (PNG/JPEG)
+  // 7b. Endpoint pour servir l'avatar en binaire (Redis Cache -> Disque/S3 fallback)
   if (pathname === "/api/user/avatar" && req.method === "GET") {
     const userId = parsedUrl.searchParams.get("userId") || "default";
+
+    // 1. Lecture prioritaire depuis Redis (zero latence S3)
+    if (redisClient && redisReady) {
+      try {
+        const cachedRaw = await redisClient.get(`avatar:${userId}`);
+        if (cachedRaw) {
+          const parsed = JSON.parse(cachedRaw);
+          const buf = Buffer.from(parsed.data, "base64");
+          res.writeHead(200, {
+            "Content-Type": parsed.mime || "image/png",
+            "Cache-Control": "public, max-age=3600",
+            "X-Avatar-Cache": "HIT-REDIS",
+          });
+          res.end(buf);
+          return;
+        }
+      } catch {}
+    }
+
+    // 2. Cache miss : lecture locale ou S3 puis mise en cache Redis (TTL 24h)
     for (const ext of ["png", "jpg", "jpeg", "webp"]) {
       const filename = `avatar_${userId}.${ext}`;
       const localFile = path.join(DATA_DIR, filename);
@@ -1388,11 +1501,18 @@ const server = http.createServer(async (req, res) => {
       }
       if (fs.existsSync(localFile)) {
         const mime = ext === "jpg" ? "image/jpeg" : `image/${ext}`;
+        const buf = fs.readFileSync(localFile);
+        if (redisClient && redisReady) {
+          redisClient
+            .set(`avatar:${userId}`, JSON.stringify({ mime, data: buf.toString("base64") }), { EX: 86400 })
+            .catch(() => {});
+        }
         res.writeHead(200, {
           "Content-Type": mime,
           "Cache-Control": "public, max-age=3600",
+          "X-Avatar-Cache": "MISS-S3",
         });
-        fs.createReadStream(localFile).pipe(res);
+        res.end(buf);
         return;
       }
     }

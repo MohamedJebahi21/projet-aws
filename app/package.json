@@ -129,6 +129,7 @@
     "react-resizable-panels": "^2.1.9",
     "react-router-dom": "^7.18.5",
     "recharts": "^2.15.4",
+    "redis": "^6.4.0",
     "scheduler": "^0.28.0",
     "sonner": "^1.7.4",
     "tailwind-merge": "^2.6.0",
