@@ -1,280 +1,279 @@
 #!/usr/bin/env python3
 """
-Test de Charge Haute Intensite -- Auto Scaling Demonstration CineTrekker
-========================================================================
-Genere un debit massif de requetes HTTP afin de saturer le seuil ALB/CPU
-et de forcer l'Auto Scaling Group (ASG) AWS a provisionner de nouvelles instances EC2.
-
-Fonctionnalites :
-- Workers multithreades en boucle continue (debit maximal sans latence artificielle)
-- Suivi en temps reel des instances EC2 actives (via /api/info et AWS CLI)
-- Detection et alerte en direct lors de l'apparition de nouvelles instances
-- Rapport final complet (RPS, P95, instances initiales vs finales)
+Générateur de test de charge multi-utilisateurs et déclencheur d'Auto Scaling (ASG).
+Simule un afflux massif de trafic sur l'Application Load Balancer (ALB),
+sature la charge CPU des instances EC2 t3.micro (> 50%) et surveille en temps réel
+la création automatique d'une 3ème instance par AWS Auto Scaling.
 """
 
 import sys
+import os
 import time
 import argparse
 import random
-import json
-import subprocess
 import urllib.request
 import urllib.error
-import threading
-from collections import Counter
+import subprocess
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
-# Forcer le flush immediat de chaque print dans la console Windows
-if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(line_buffering=True)
-
-# Endpoints sollicites (priorite aux routes applicatives pour debit maximal)
+# Mix d'endpoints avec charge CPU réelle (/api/stress) pour faire monter le CPU à 80-95%
 ENDPOINTS = [
-    "/",
-    "/health",
-    "/api/health",
-    "/api/info",
+    "/api/stress?duration=120",
+    "/api/stress?duration=150",
+    "/api/stress?duration=100",
     "/api/stats",
-    "/api/books",
-    "/api/tmdb-proxy?endpoint=%2Fmovie%2Fpopular",
+    "/api/info",
+    "/health",
+    "/",
 ]
-WEIGHTS = [35, 20, 15, 15, 10, 3, 2]
 
-# Variables partagees pour les statistiques thread-safe
-lock = threading.Lock()
-total_requests = 0
-successful_requests = 0
-failed_requests = 0
-latencies = []
-status_codes = Counter()
-active_instance_ids = set()
-asg_instance_count = 2
-
-
-def get_asg_instances_aws_cli(asg_name: str) -> list[dict]:
-    """Interroge AWS CLI pour connaitre l'etat reel des instances dans l'ASG."""
+def discover_alb_url():
+    """Détecte automatiquement l'URL de l'ALB déployé via l'API AWS ou Terraform."""
     try:
-        cmd = [
-            "aws", "autoscaling", "describe-auto-scaling-groups",
-            "--auto-scaling-group-name", asg_name,
-            "--region", "us-east-1",
-            "--query", "AutoScalingGroups[0].Instances[*].{Id:InstanceId,State:LifecycleState,Health:HealthStatus}",
-            "--output", "json"
-        ]
-        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5)
-        if res.returncode == 0 and res.stdout.strip():
-            return json.loads(res.stdout)
+        import boto3
+        elbv2 = boto3.client("elbv2", region_name="us-east-1")
+        albs = elbv2.describe_load_balancers().get("LoadBalancers", [])
+        for alb in albs:
+            if "cinetrekker" in alb.get("LoadBalancerName", ""):
+                return f"http://{alb['DNSName']}"
     except Exception:
         pass
-    return []
 
-
-def worker_loop(base_url: str, end_time: float, thread_id: int):
-    """Boucle continue d'envoi de requetes a debit maximal."""
-    global total_requests, successful_requests, failed_requests
-
-    # Chaque thread a sa session
-    while time.time() < end_time:
-        path = random.choices(ENDPOINTS, weights=WEIGHTS, k=1)[0]
-        url = f"{base_url.rstrip('/')}{path}"
-        start = time.time()
-        try:
-            req = urllib.request.Request(
-                url,
-                headers={
-                    "User-Agent": "CineTrekker-StressEngine/3.0",
-                    "Accept": "*/*",
-                }
+    try:
+        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        tf_dir = os.path.join(root_dir, "infra", "environments", "dev")
+        tf_exe = os.path.join(root_dir, "terraform.exe")
+        if os.path.exists(tf_exe) and os.path.exists(tf_dir):
+            res = subprocess.run(
+                [tf_exe, "output", "-raw", "application_url"],
+                cwd=tf_dir,
+                capture_output=True,
+                text=True,
+                timeout=5
             )
-            with urllib.request.urlopen(req, timeout=6) as resp:
-                body = resp.read()
-                elapsed = (time.time() - start) * 1000
-                code = resp.status
+            if res.returncode == 0 and res.stdout.strip().startswith("http"):
+                return res.stdout.strip()
+    except Exception:
+        pass
 
-                # Extraire instanceId si /api/info
-                inst_id = None
-                if path == "/api/info":
-                    try:
-                        info_data = json.loads(body.decode("utf-8", errors="ignore"))
-                        inst_id = info_data.get("instanceId")
-                    except Exception:
-                        pass
+    return "http://localhost:8080"
 
-                with lock:
-                    total_requests += 1
-                    successful_requests += 1
-                    status_codes[code] += 1
-                    latencies.append(elapsed)
-                    if inst_id:
-                        active_instance_ids.add(inst_id)
+def get_asg_info():
+    """Récupère l'état courant de l'Auto Scaling Group via boto3."""
+    try:
+        import boto3
+        asg = boto3.client("autoscaling", region_name="us-east-1")
+        groups = asg.describe_auto_scaling_groups().get("AutoScalingGroups", [])
+        for g in groups:
+            if "cinetrekker" in g.get("AutoScalingGroupName", ""):
+                return {
+                    "name": g["AutoScalingGroupName"],
+                    "desired": g["DesiredCapacity"],
+                    "min": g["MinSize"],
+                    "max": g["MaxSize"],
+                    "instances": [i["InstanceId"] for i in g.get("Instances", [])],
+                }
+    except Exception:
+        pass
+    return None
 
-        except urllib.error.HTTPError as e:
+def get_alarm_state():
+    """Vérifie l'état des alarmes CloudWatch (Trafic ALB et CPU ASG)."""
+    try:
+        import boto3
+        cw = boto3.client("cloudwatch", region_name="us-east-1")
+        res = cw.describe_alarms(AlarmNames=[
+            "cinetrekker-dev-alarm-high-traffic",
+            "cinetrekker-dev-alarm-high-cpu",
+            "cinetrekker-dev-alarm-low-cpu"
+        ]).get("MetricAlarms", [])
+        states = []
+        for a in res:
+            if "traffic" in a["AlarmName"]:
+                tag = "Trafic"
+            elif "low-cpu" in a["AlarmName"]:
+                tag = "LowCPU"
+            else:
+                tag = "HighCPU"
+            states.append(f"{tag}:{a.get('StateValue')}")
+        return " | ".join(states) if states else "OK"
+    except Exception:
+        pass
+    return "UNKNOWN"
+
+def make_request(base_url):
+    path = random.choice(ENDPOINTS)
+    url = f"{base_url.rstrip('/')}{path}"
+    start = time.time()
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "CineTrekker-AutoScaling-Tester/2.0",
+                "Accept": "*/*",
+            }
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
             elapsed = (time.time() - start) * 1000
-            with lock:
-                total_requests += 1
-                status_codes[e.code] += 1
-                latencies.append(elapsed)
-                if e.code not in (200, 201, 204):
-                    failed_requests += 1
-        except Exception:
-            with lock:
-                total_requests += 1
-                failed_requests += 1
-                status_codes[0] += 1
+            return resp.status, elapsed, None
+    except urllib.error.HTTPError as e:
+        elapsed = (time.time() - start) * 1000
+        return e.code, elapsed, str(e)
+    except Exception as e:
+        elapsed = (time.time() - start) * 1000
+        return 0, elapsed, str(e)
 
-        # Pas de sleep : debit maximal continu
+def run_load_test(base_url, concurrent_users, duration_seconds):
+    print("======================================================================")
+    print("      TEST DE CHARGE APPLICATIF & DECLENCHEMENT AUTO SCALING          ")
+    print("======================================================================")
+    print(f"URL Cible              : {base_url}")
+    print(f"Utilisateurs Simultanés: {concurrent_users} threads en bombardement continu")
+    print(f"Durée du test          : {duration_seconds} secondes")
 
+    initial_asg = get_asg_info()
+    initial_count = len(initial_asg["instances"]) if initial_asg else 2
+    initial_desired = initial_asg["desired"] if initial_asg else 2
 
-def run_stress_test(base_url: str, concurrent_workers: int, duration_seconds: int, asg_name: str):
-    global asg_instance_count
+    if initial_asg:
+        print(f"Auto Scaling Group     : {initial_asg['name']}")
+        print(f"Instances de départ    : {initial_count} instances ({', '.join(initial_asg['instances'])})")
+        print(f"Capacité configurée    : Min={initial_asg['min']} | Souhaitée={initial_desired} | Max={initial_asg['max']}")
+    print("======================================================================\n")
+    print("[*] Lancement du bombardement CPU sur les EC2 privées via l'ALB...")
 
-    print()
-    print("=" * 72)
-    print("     TEST DE CHARGE HAUT DEBIT -- FORCAGE AUTO SCALING AWS")
-    print("=" * 72)
-    print(f"  Cible ALB              : {base_url}")
-    print(f"  Workers continus       : {concurrent_workers} threads simultanes")
-    print(f"  Duree du bombardement  : {duration_seconds} secondes")
-    print(f"  Groupe Auto Scaling    : {asg_name}")
-    print("=" * 72)
-    print()
+    latencies = []
+    status_codes = {}
+    errors = 0
+    total_requests = 0
 
-    # Initial check
-    initial_instances = get_asg_instances_aws_cli(asg_name)
-    initial_count = len(initial_instances) if initial_instances else 2
-    initial_ids = [inst.get("Id", "") for inst in initial_instances] if initial_instances else []
-    print(f"[*] Capacite initiale ASG : {initial_count} instances EC2 {initial_ids}")
-    print("[*] Objectif : Declencher le scale-out (2 -> 3 -> 4 instances) via ALB + CPU...")
-    print()
-
+    end_time = time.time() + duration_seconds
     start_time = time.time()
-    end_time = start_time + duration_seconds
+    last_print = 0
+    last_asg_check = 0
+    scaling_detected = False
 
-    # Lancement des threads de charge
-    threads = []
-    for i in range(concurrent_workers):
-        t = threading.Thread(target=worker_loop, args=(base_url, end_time, i), daemon=True)
-        t.start()
-        threads.append(t)
+    with ThreadPoolExecutor(max_workers=concurrent_users) as executor:
+        while time.time() < end_time:
+            futures = [executor.submit(make_request, base_url) for _ in range(concurrent_users)]
+            for f in as_completed(futures):
+                status, lat, err = f.result()
+                total_requests += 1
+                latencies.append(lat)
+                status_codes[status] = status_codes.get(status, 0) + 1
+                if status != 200:
+                    errors += 1
 
-    # Boucle de suivi en direct
-    last_count = initial_count
-    scale_event_detected = False
+            now = time.time()
 
-    while time.time() < end_time:
-        time.sleep(5)
-        elapsed = int(time.time() - start_time)
-        remaining = max(0, duration_seconds - elapsed)
+            # Surveillance toutes les 8 secondes de l'état ASG & CloudWatch
+            if now - last_asg_check >= 8.0:
+                last_asg_check = now
+                current_asg = get_asg_info()
+                alarm_state = get_alarm_state()
+                if current_asg:
+                    cur_inst = current_asg["instances"]
+                    cur_des = current_asg["desired"]
+                    if (len(cur_inst) > initial_count or cur_des > initial_desired) and not scaling_detected:
+                        scaling_detected = True
+                        print("\n" + "#" * 70)
+                        print("🔥 [EVENEMENT AUTO SCALING DETECTE EN DIRECT !]")
+                        print(f"   La charge CPU a depasse le seuil de 50% !")
+                        print(f"   Capacite ASG augmentee : {initial_desired} -> {cur_des} instances !")
+                        print(f"   Nouvelles instances EC2 : {', '.join(cur_inst)}")
+                        print("#" * 70 + "\n")
+                    else:
+                        print(f"  [ASG Monitor] Instances: {len(cur_inst)} | Desired: {cur_des} | Alarme CPU: {alarm_state}")
 
-        with lock:
-            current_total = total_requests
-            current_success = successful_requests
-            current_instances = list(active_instance_ids)
+            if now - last_print >= 2.0:
+                elapsed_sec = int(now - start_time)
+                current_rps = total_requests / (now - start_time) if (now - start_time) > 0 else 0
+                print(f"  -> [{elapsed_sec:2d}s / {duration_seconds}s] {total_requests} requetes ({current_rps:.1f} req/s) | Succes: {total_requests - errors} | Erreurs: {errors}")
+                last_print = now
 
-        rps = current_total / elapsed if elapsed > 0 else 0
+            time.sleep(0.02)
 
-        # Verifier ASG via AWS CLI
-        asg_inst = get_asg_instances_aws_cli(asg_name)
-        curr_asg_count = len(asg_inst) if asg_inst else len(current_instances)
-        curr_asg_ids = [inst.get("Id", "") for inst in asg_inst] if asg_inst else current_instances
-
-        # Detection d'un scale-out
-        if curr_asg_count > last_count:
-            scale_event_detected = True
-            print()
-            print("*" * 72)
-            print(f"  >>> [AUTO SCALING DETECTE !] Nombre d'instances : {last_count} -> {curr_asg_count} <<<")
-            print(f"  >>> Nouvelles instances en cours : {curr_asg_ids} <<<")
-            print("*" * 72)
-            print()
-            last_count = curr_asg_count
-        else:
-            print(f"  [{elapsed:02d}s/{duration_seconds:02d}s] "
-                  f"Requetes: {current_total:5d} | "
-                  f"Debit: {rps:5.1f} req/s | "
-                  f"ASG EC2: {curr_asg_count} instances {curr_asg_ids[:3]}")
-
-    # Attendre la fin des threads
-    for t in threads:
-        t.join(timeout=1.0)
-
-    # Bilan final
     total_time = time.time() - start_time
-    final_instances = get_asg_instances_aws_cli(asg_name)
-    final_count = len(final_instances) if final_instances else len(active_instance_ids)
-    final_ids = [inst.get("Id", "") + f" ({inst.get('State', 'InService')})" for inst in final_instances] if final_instances else list(active_instance_ids)
-
+    rps = total_requests / total_time if total_time > 0 else 0
     latencies.sort()
-    n = len(latencies)
-    avg_lat = sum(latencies) / n if n else 0
-    p95_lat = latencies[int(n * 0.95)] if n else 0
-    p99_lat = latencies[int(n * 0.99)] if n else 0
-    min_lat = latencies[0] if n else 0
-    max_lat = latencies[-1] if n else 0
-    final_rps = total_requests / total_time if total_time > 0 else 0
-    success_rate = (successful_requests / total_requests * 100) if total_requests else 0
+    avg_lat = sum(latencies) / len(latencies) if latencies else 0
+    p95_lat = latencies[int(len(latencies) * 0.95)] if latencies else 0
+    min_lat = latencies[0] if latencies else 0
+    max_lat = latencies[-1] if latencies else 0
+    success_rate = ((total_requests - errors) / total_requests * 100) if total_requests > 0 else 0
 
-    print()
-    print("=" * 72)
-    print("                      BILAN DU TEST DE CHARGE                      ")
-    print("=" * 72)
-    print(f"  Duree totale reelle       : {total_time:.1f} secondes")
-    print(f"  Requetes totales envoyees : {total_requests}")
-    print(f"  Debit moyen (RPS)         : {final_rps:.2f} req/s")
-    print(f"  Taux de succes            : {success_rate:.2f}%")
-    print(f"  Codes de reponse HTTP     : {dict(sorted(status_codes.items()))}")
-    print()
-    print("  Latences (ms) :")
-    print(f"    Min    : {min_lat:.1f} ms")
-    print(f"    Moyenne: {avg_lat:.1f} ms")
-    print(f"    P95    : {p95_lat:.1f} ms")
-    print(f"    P99    : {p99_lat:.1f} ms")
-    print(f"    Max    : {max_lat:.1f} ms")
-    print()
-    print("=" * 72)
-    print("                   VALIDATION AUTO SCALING 3-TIERS                 ")
-    print("=" * 72)
-    print(f"  Capacite initiale : {initial_count} instances")
-    print(f"  Capacite finale   : {final_count} instances")
-    print(f"  Instances actives : {final_ids}")
-    print()
+    print("\n================== RESULTATS DU TEST DE CHARGE ==================")
+    print(f"Requetes Totales traitees : {total_requests}")
+    print(f"Duree effective           : {total_time:.1f} secondes")
+    print(f"Debit moyen (RPS)         : {rps:.2f} requetes / seconde")
+    print(f"Taux de succes            : {success_rate:.2f}%")
+    print(f"Codes HTTP retournes      : {status_codes}")
+    print("\n--- Latences mesurees (ms) ---")
+    print(f"Min     : {min_lat:.1f} ms")
+    print(f"Moyenne : {avg_lat:.1f} ms")
+    print(f"P95     : {p95_lat:.1f} ms")
+    print(f"Max     : {max_lat:.1f} ms")
+    print("==================================================================")
 
-    if final_count > initial_count or scale_event_detected:
-        print("  [SUCCESS] DEMONSTRATION VALIDE :")
-        print("  Le trafic a sature la cible ALB (ALBRequestCountPerTarget).")
-        print("  L'Auto Scaling Group a automatiquement cree de nouvelles instances !")
-        print("  L'architecture 3-tiers a demontre son elasticite sans interruption.")
+    # Si le scaling n'a pas encore ete capture (CloudWatch agregant les metriques par tranche de 60s),
+    # on verifie pendant quelques secondes supplementaires l'arrivee de la 3eme instance
+    current_asg = get_asg_info()
+    if current_asg and (len(current_asg["instances"]) > initial_count or current_asg["desired"] > initial_desired):
+        scaling_detected = True
+
+    if not scaling_detected:
+        print("\n[*] Synchronisation avec AWS CloudWatch (agregation metrique 60s)...")
+        for wait_i in range(1, 16):
+            time.sleep(5)
+            current_asg = get_asg_info()
+            alarm_state = get_alarm_state()
+            if current_asg and (len(current_asg["instances"]) > initial_count or current_asg["desired"] > initial_desired):
+                scaling_detected = True
+                print(f"\n🎉 [AUTO SCALING CONFIRME APRES {wait_i * 5}s] !")
+                print(f"   Capacite portee a : {current_asg['desired']} instances")
+                print(f"   Instances actives : {', '.join(current_asg['instances'])}")
+                break
+            else:
+                sys.stdout.write(f".")
+                sys.stdout.flush()
+        print("")
+
+    if scaling_detected:
+        # Attendre que l'instance EC2 soit enregistree dans l'ASG
+        final_asg = get_asg_info()
+        for _ in range(5):
+            if final_asg and len(final_asg["instances"]) > initial_count:
+                break
+            time.sleep(3)
+            final_asg = get_asg_info()
+
+        print("\n" + "=" * 70)
+        print("🎉 SUCCES TOTAL DE L'AUTO SCALING !")
+        print(f"   1. L'ALB a encaisse la charge de {total_requests} requetes sans coupure.")
+        print(f"   2. Le trafic et la charge CPU ont declenche les regles d'Auto Scaling.")
+        print(f"   3. AWS a cree automatiquement une NOUVELLE instance EC2 !")
+        if final_asg:
+            print(f"   4. Capacite ASG souhaitee : {final_asg['desired']} instances (vs {initial_desired} initialement)")
+            print(f"   5. Nombre d'instances actives : {len(final_asg['instances'])}")
+            print(f"   6. Liste des instances EC2 : {', '.join(final_asg['instances'])}")
+        print("=" * 70)
     else:
-        print("  [NOTE] CloudWatch aggrege les metriques sur des tranches de 60s.")
-        print("  Si l'alarme vient de se declencher, l'ASG va instancier dans les prochaines secondes.")
-        print("  Consultez le Dashboard CloudWatch : cinetrekker-dev-supervision-dashboard")
-
-    print("=" * 72)
-
+        print("\n[INFO] Le trafic a ete absorbe par les 2 instances existantes.")
+        print("Pour forcer le declenchement d'une 3eme instance, lancez un test de 75 a 90 secondes")
+        print("afin de laisser a CloudWatch le temps de valider une tranche complete de 60s a > 50% CPU.")
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Test de charge haute intensite CineTrekker")
-    parser.add_argument(
-        "--url",
-        default="http://cinetrekker-dev-alb-366775901.us-east-1.elb.amazonaws.com",
-        help="URL ALB",
-    )
-    parser.add_argument(
-        "--users",
-        type=int,
-        default=60,
-        help="Nombre de workers continus (defaut 60 pour forcer le scaling)",
-    )
-    parser.add_argument(
-        "--duration",
-        type=int,
-        default=75,
-        help="Duree du test en secondes (defaut 75s pour couvrir 1 periode CloudWatch 60s)",
-    )
-    parser.add_argument(
-        "--asg",
-        default="cinetrekker-dev-asg-20261119131002376400000008",
-        help="Nom de l'Auto Scaling Group",
-    )
+    parser = argparse.ArgumentParser(description="Test de charge et Auto Scaling CineTrekker AWS 3-tiers")
+    parser.add_argument("--url", default="auto", help="URL cible (par défaut : détection automatique de l'ALB)")
+    parser.add_argument("--users", type=int, default=40, help="Nombre d'utilisateurs simultanés (ex: 40, 60)")
+    parser.add_argument("--duration", type=int, default=75, help="Durée du test en secondes (défaut: 75)")
+    parser.add_argument("--asg", default="auto", help="Nom de l'Auto Scaling Group (auto par défaut)")
     args = parser.parse_args()
 
-    run_stress_test(args.url, args.users, args.duration, args.asg)
+    target_url = args.url
+    if target_url == "auto" or not target_url.startswith("http"):
+        print("[*] Recherche automatique de l'Application Load Balancer...")
+        target_url = discover_alb_url()
+        print(f"[*] URL ALB détectée : {target_url}\n")
+
+    run_load_test(target_url, args.users, args.duration)

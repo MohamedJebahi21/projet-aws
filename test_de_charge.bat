@@ -14,11 +14,11 @@ echo       TEST DE CHARGE HAUT DEBIT -- CINETREKKER AWS 3-TIERS
 echo ================================================================
 echo.
 
-set "ALB_URL=http://cinetrekker-dev-alb-366775901.us-east-1.elb.amazonaws.com"
-set "ASG_NAME=cinetrekker-dev-asg-20261119131002376400000008"
+set "ALB_URL=auto"
+set "ASG_NAME=auto"
 
-echo   URL cible  : %ALB_URL%
-echo   Groupe ASG : %ASG_NAME%
+echo   URL cible  : Detection automatique (Terraform / AWS CLI)
+echo   Groupe ASG : Detection automatique (AWS CLI)
 echo.
 
 python --version >nul 2>&1

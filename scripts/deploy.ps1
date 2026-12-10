@@ -10,6 +10,14 @@
 $ErrorActionPreference = "Stop"
 $StartTime = Get-Date
 
+function Invoke-Aws {
+    if (Get-Command aws -ErrorAction SilentlyContinue) {
+        & aws @args
+    } else {
+        & python -m awscli @args
+    }
+}
+
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host "   RECONSTRUCTION COMPLETE EN UNE SEULE COMMANDE (AWS)   " -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
@@ -19,13 +27,17 @@ Write-Host "Demarrage a : $($StartTime.ToString('yyyy-MM-dd HH:mm:ss'))"
 $AppDir = Join-Path $PSScriptRoot "..\app"
 $AppTar = Join-Path $AppDir "cinetrekker.tar.gz"
 $DistDir = Join-Path $AppDir "dist"
+$ServerJs = Join-Path $AppDir "server.js"
+$PgDir = Join-Path $AppDir "node_modules\pg"
 
-if (-not (Test-Path $AppTar)) {
-    Write-Host "`n[1/4] Construction du package applicatif CineTrekker..." -ForegroundColor Yellow
+$NeedBuild = (-not (Test-Path $AppTar)) -or (-not (Test-Path $PgDir)) -or ((Get-Item $ServerJs).LastWriteTime -gt (Get-Item $AppTar).LastWriteTime)
+
+if ($NeedBuild) {
+    Write-Host "`n[1/4] Construction du package applicatif CineTrekker (SPA + Node.js + Driver RDS pg)..." -ForegroundColor Yellow
     Push-Location $AppDir
     try {
-        if (-not (Test-Path "node_modules")) {
-            Write-Host "Installation des dépendances npm..." -ForegroundColor Cyan
+        if (-not (Test-Path "node_modules") -or -not (Test-Path "node_modules\pg")) {
+            Write-Host "Installation des dépendances npm (incluant pg)..." -ForegroundColor Cyan
             npm install
             if ($LASTEXITCODE -ne 0) { throw "Echec npm install" }
         }
@@ -36,15 +48,25 @@ if (-not (Test-Path $AppTar)) {
             if ($LASTEXITCODE -ne 0) { throw "Echec vite build" }
         }
 
-        Write-Host "Création de l'archive cinetrekker.tar.gz..." -ForegroundColor Cyan
-        tar -czf cinetrekker.tar.gz dist server.js package.json .env node_modules/pg node_modules/pg-connection-string node_modules/pg-int8 node_modules/pg-pool node_modules/pg-protocol node_modules/pg-types node_modules/pgpass node_modules/postgres-array node_modules/postgres-bytea node_modules/postgres-date node_modules/postgres-interval node_modules/split2 node_modules/xtend
+        Write-Host "Création de l'archive cinetrekker.tar.gz (avec driver PostgreSQL pg)..." -ForegroundColor Cyan
+        $TarItems = @(
+            "dist", "server.js", "package.json",
+            "node_modules/pg", "node_modules/pg-connection-string", "node_modules/pg-int8",
+            "node_modules/pg-pool", "node_modules/pg-protocol", "node_modules/pg-types",
+            "node_modules/pgpass", "node_modules/postgres-array", "node_modules/postgres-bytea",
+            "node_modules/postgres-date", "node_modules/postgres-interval",
+            "node_modules/split2", "node_modules/xtend",
+            "node_modules/redis", "node_modules/@redis"
+        )
+        if (Test-Path ".env") { $TarItems += ".env" }
+        tar -czf cinetrekker.tar.gz @TarItems
         if ($LASTEXITCODE -ne 0) { throw "Echec tar compression" }
         Write-Host "Archive CineTrekker créée avec succès." -ForegroundColor Green
     } finally {
         Pop-Location
     }
 } else {
-    Write-Host "`n[1/4] Artefact CineTrekker présent ($AppTar)." -ForegroundColor Green
+    Write-Host "`n[1/4] Artefact CineTrekker à jour ($AppTar)." -ForegroundColor Green
 }
 
 # 2. Initialisation Terraform
@@ -58,13 +80,13 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Echec terraform init" }
 
     # Verification et creation idempotente du bucket S3 (conforme SCPs AWS Academy)
-    $AccountId = (aws sts get-caller-identity --query "Account" --output text).Trim()
+    $AccountId = (Invoke-Aws sts get-caller-identity --query "Account" --output text).Trim()
     $BucketName = "cinetrekker-dev-artifacts-$AccountId"
     Write-Host "Verification du bucket S3 ($BucketName)..." -ForegroundColor Yellow
-    $bucketCheck = aws s3api list-buckets --query "Buckets[?Name=='$BucketName'].Name" --output text
+    $bucketCheck = Invoke-Aws s3api list-buckets --query "Buckets[?Name=='$BucketName'].Name" --output text
     if (-not $bucketCheck) {
         Write-Host "Creation du bucket S3 ($BucketName)..." -ForegroundColor Yellow
-        aws s3api create-bucket --bucket $BucketName --region us-east-1 | Out-Null
+        Invoke-Aws s3api create-bucket --bucket $BucketName --region us-east-1 | Out-Null
         Write-Host "Bucket S3 cree avec succes." -ForegroundColor Green
     } else {
         Write-Host "Bucket S3 deja existant." -ForegroundColor Green
