@@ -34,11 +34,11 @@ output "launch_template_id" {
 }
 
 output "scale_out_policy_arn" {
-  description = "ARN de la politique de scale-out (CPU > 70%)"
+  description = "ARN de la politique de Scale-Out (+1 instance)"
   value       = aws_autoscaling_policy.scale_out.arn
 }
 
 output "scale_in_policy_arn" {
-  description = "ARN de la politique de scale-in (CPU < 30%)"
+  description = "ARN de la politique de Scale-In (-1 instance)"
   value       = aws_autoscaling_policy.scale_in.arn
 }

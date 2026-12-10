@@ -83,6 +83,11 @@ resource "aws_launch_template" "app" {
     name = "LabInstanceProfile"
   }
 
+  # Monitoring détaillé CloudWatch (1 minute) pour déclenchement rapide (< 60s) de l'alarme CPU L6
+  monitoring {
+    enabled = true
+  }
+
   vpc_security_group_ids = [var.app_security_group_id]
 
   # Configuration du volume racine EBS gp3
@@ -104,12 +109,17 @@ resource "aws_launch_template" "app" {
 
               echo "=== Demarrage de l'initialisation de l'instance ==="
 
-              # 1. Mise a jour et installation de Node.js + tar + gzip + agent CloudWatch
+              # 1. Mise a jour et installation de Node.js + Redis + rsyslog + tar + gzip + agent CloudWatch
               dnf update -y
-              dnf install -y nodejs amazon-cloudwatch-agent tar gzip
+              dnf install -y nodejs redis6 amazon-cloudwatch-agent tar gzip rsyslog || dnf install -y nodejs redis amazon-cloudwatch-agent tar gzip rsyslog
+              systemctl enable --now rsyslog || true
+              systemctl enable --now redis6 || systemctl enable --now redis || true
 
-              # 2. Preparation des repertoires applicatifs
-              mkdir -p /opt/app /etc/cinetrekker
+              # 2. Preparation des repertoires applicatifs et des journaux centralises (L6)
+              mkdir -p /opt/app /etc/cinetrekker /var/log/cinetrekker
+              touch /var/log/cinetrekker/app.log /var/log/messages /var/log/dnf.log /var/log/user-data.log
+              chown -R ec2-user:ec2-user /var/log/cinetrekker
+              chmod 644 /var/log/cinetrekker/app.log
 
               # 3. Recuperation securisee du secret DB depuis l'objet S3 chiffre
               echo "Recuperation du mot de passe RDS depuis S3..."
@@ -124,6 +134,7 @@ resource "aws_launch_template" "app" {
               DB_PASSWORD=$DB_SECRET_VAL
               S3_BUCKET_NAME=${var.bucket_name}
               AWS_REGION=us-east-1
+              REDIS_URL=redis://127.0.0.1:6379
               NODE_ENV=production
               ENVFILE
               chmod 600 /etc/cinetrekker/app.env
@@ -147,8 +158,8 @@ resource "aws_launch_template" "app" {
               ExecStart=/usr/bin/node /opt/app/server.js
               Restart=always
               RestartSec=5
-              StandardOutput=journal
-              StandardError=journal
+              StandardOutput=append:/var/log/cinetrekker/app.log
+              StandardError=append:/var/log/cinetrekker/app.log
 
               [Install]
               WantedBy=multi-user.target
@@ -159,7 +170,7 @@ resource "aws_launch_template" "app" {
               systemctl enable cinetrekker.service
               systemctl start cinetrekker.service
 
-              # 6. Configuration et demarrage de l'agent CloudWatch
+              # 6. Configuration et demarrage de l'agent CloudWatch (Journaux Applicatifs + Systeme L6)
               cat << CWCONFIG > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
               {
                 "agent": {
@@ -167,13 +178,33 @@ resource "aws_launch_template" "app" {
                   "run_as_user": "root"
                 },
                 "logs": {
+                  "force_flush_interval": 5,
                   "logs_collected": {
                     "files": {
                       "collect_list": [
                         {
-                          "file_path": "/var/log/user-data.log",
+                          "file_path": "/var/log/cinetrekker/app.log",
                           "log_group_name": "/aws/ec2/${var.prefix}-app",
-                          "log_stream_name": "{instance_id}/user-data"
+                          "log_stream_name": "{instance_id}/cinetrekker-app",
+                          "timezone": "UTC"
+                        },
+                        {
+                          "file_path": "/var/log/messages",
+                          "log_group_name": "/aws/ec2/${var.prefix}-system",
+                          "log_stream_name": "{instance_id}/system-messages",
+                          "timezone": "UTC"
+                        },
+                        {
+                          "file_path": "/var/log/user-data.log",
+                          "log_group_name": "/aws/ec2/${var.prefix}-system",
+                          "log_stream_name": "{instance_id}/user-data",
+                          "timezone": "UTC"
+                        },
+                        {
+                          "file_path": "/var/log/dnf.log",
+                          "log_group_name": "/aws/ec2/${var.prefix}-system",
+                          "log_stream_name": "{instance_id}/dnf-packages",
+                          "timezone": "UTC"
                         }
                       ]
                     }
@@ -267,38 +298,23 @@ resource "aws_autoscaling_group" "app" {
   }
 }
 
-# 7. Politique de Scale-Out : +1 instance quand CPU > 70%
+# 7. Politiques d'Auto Scaling Simples et Claires (liées à nos alarmes CloudWatch)
+# Permet d'absorber les pics de charge en créant automatiquement une 3ème ou 4ème instance EC2
+
+# Politique 2 : Simple Scaling - Échelle vers le haut (+1 instance lors d'un pic de charge)
 resource "aws_autoscaling_policy" "scale_out" {
   name                   = "${var.prefix}-scale-out"
-  autoscaling_group_name = aws_autoscaling_group.app.name
-  adjustment_type        = "ChangeInCapacity"
   scaling_adjustment     = 1
+  adjustment_type        = "ChangeInCapacity"
   cooldown               = 60
-  policy_type            = "SimpleScaling"
+  autoscaling_group_name = aws_autoscaling_group.app.name
 }
 
-# 8. Politique de Scale-In : -1 instance quand CPU < 30%
+# Politique 3 : Simple Scaling - Échelle vers le bas (-1 instance quand la charge redescend)
 resource "aws_autoscaling_policy" "scale_in" {
   name                   = "${var.prefix}-scale-in"
-  autoscaling_group_name = aws_autoscaling_group.app.name
-  adjustment_type        = "ChangeInCapacity"
   scaling_adjustment     = -1
+  adjustment_type        = "ChangeInCapacity"
   cooldown               = 120
-  policy_type            = "SimpleScaling"
-}
-
-# 9. Politique Target Tracking sur le débit de requêtes ALB par cible
-resource "aws_autoscaling_policy" "alb_requests" {
-  name                      = "${var.prefix}-alb-requests-tracking"
-  autoscaling_group_name    = aws_autoscaling_group.app.name
-  policy_type               = "TargetTrackingScaling"
-  estimated_instance_warmup = 60
-
-  target_tracking_configuration {
-    predefined_metric_specification {
-      predefined_metric_type = "ALBRequestCountPerTarget"
-      resource_label         = "${aws_lb.main.arn_suffix}/${aws_lb_target_group.app.arn_suffix}"
-    }
-    target_value = 50.0
-  }
+  autoscaling_group_name = aws_autoscaling_group.app.name
 }
