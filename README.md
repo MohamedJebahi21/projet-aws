@@ -1,11 +1,15 @@
 # 🎬 CineTrekker — Infrastructure Cloud AWS 3-Tiers
 **Plateforme de Découverte de Films & Séries — Déploiement Cloud Résilient (us-east-1)**
 
+[![Terraform checks](https://github.com/MohamedJebahi21/projet-aws/actions/workflows/terraform.yml/badge.svg)](https://github.com/MohamedJebahi21/projet-aws/actions/workflows/terraform.yml)
 [![Terraform](https://img.shields.io/badge/IaC-Terraform_v1.9+-623CE4?logo=terraform)](https://www.terraform.io/)
 [![AWS](https://img.shields.io/badge/Cloud-AWS_FreeTier-FF9900?logo=amazon-aws)](https://aws.amazon.com/)
 [![React](https://img.shields.io/badge/Frontend-React_19_Vite-61DAFB?logo=react)](https://react.dev/)
 [![NodeJS](https://img.shields.io/badge/Runtime-Node.js_20-339933?logo=node.js)](https://nodejs.org/)
 [![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL_15-4169E1?logo=postgresql)](https://www.postgresql.org/)
+
+
+> **In English:** Terraform code that deploys CineTrekker on a highly available 3-tier AWS architecture in `us-east-1`: an Application Load Balancer in two public subnets, an EC2 Auto Scaling Group in private subnets, a Multi-AZ RDS PostgreSQL database, a private encrypted S3 bucket and CloudWatch monitoring. It is built to fit an AWS Academy Learner Lab budget. Every pull request runs `terraform fmt`, `validate`, TFLint and a Checkov security scan. Deploy with `make deploy` (or `LANCER_DEPLOY_AWS.bat` on Windows) and tear everything down with `make destroy`.
 
 ---
 
@@ -44,6 +48,7 @@ Conformément à la structure normalisée du projet :
 ├── 2-DETRUIRE-PROJET-AWS.lnk     # Raccourci Bureau 1-Clic : Destruction totale ($0.00)
 ├── LANCER_DEPLOY_AWS.bat         # Batch Windows de lancement déploiement
 ├── LANCER_DESTROY_AWS.bat        # Batch Windows de destruction propre
+├── Makefile                      # make deploy / make destroy / make check (Linux, macOS, WSL)
 ├── README.md                     # Documentation d'exploitation et guide de démarrage
 ├── app/                          # Charge de travail applicative CineTrekker
 │   ├── dist/                     # Bundle React 19 / Vite optimisé
