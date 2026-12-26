@@ -34,7 +34,6 @@ export default function PrintWatchlist() {
           'printWatchlist.seoDescription',
           'Print-friendly movie and TV watchlist view from your CineTrekker account.',
         )}
-        canonical="https://cinetrekker.vercel.app/print-watchlist"
       />
       <div className="min-h-screen bg-white text-black p-8 print:p-4">
         <div className="max-w-4xl mx-auto">
@@ -127,7 +126,7 @@ export default function PrintWatchlist() {
         {/* Footer */}
         <div className="mt-12 pt-4 border-t border-gray-300 text-center text-sm text-gray-600">
           <p>{t('printWatchlist.footerTagline', 'CineTrekker • Your Personal Movie & TV Tracker')}</p>
-          <p className="mt-1">https://cinetrekker.vercel.app</p>
+          <p className="mt-1">CineTrekker</p>
         </div>
         </div>
       </div>

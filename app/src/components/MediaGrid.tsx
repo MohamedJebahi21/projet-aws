@@ -59,8 +59,8 @@ export function MediaGrid({
   if (engagementQuery.data) {
     engagementQuery.data.forEach((eng) => {
       engagementMap.set(`${eng.media_type}-${eng.media_id}`, {
-        comment_count: eng.comment_count,
-        tracking_count: eng.tracking_count,
+        comment_count: eng.comments_count,
+        tracking_count: eng.watchlist_count,
       });
     });
   }

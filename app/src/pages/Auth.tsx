@@ -72,10 +72,16 @@ export default function Auth({ initialTab }: { initialTab?: string }) {
 
   const navigate = useNavigate();
   const location = useLocation();
-  const { signIn, signUp, resetPassword, signInWithProvider } = useAuth();
+  const { user, signIn, signUp, resetPassword, signInWithProvider } = useAuth();
   const { toast } = useToast();
   const redirectPath =
     (location.state as { from?: string } | null)?.from || "/";
+
+  React.useEffect(() => {
+    if (user) {
+      navigate(redirectPath === "/login" || redirectPath === "/signup" ? "/" : redirectPath, { replace: true });
+    }
+  }, [user, navigate, redirectPath]);
 
   const handleGoogleSignIn = async () => {
     try {
@@ -192,7 +198,6 @@ export default function Auth({ initialTab }: { initialTab?: string }) {
       <SEO
         title={t("auth.seoTitle", "Sign In or Register - CineTrekker")}
         description={t("auth.seoDescription", "Access your CineTrekker account to sync watchlists, ratings, and recommendations.")}
-        canonical="https://cinetrekker.vercel.app/auth"
       />
       <div className="flex min-h-[100dvh] items-center justify-center bg-background px-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))] pt-[max(1rem,env(safe-area-inset-top,0px))]">
         <div className="grid w-full max-w-5xl overflow-hidden rounded-2xl border border-border bg-card shadow-xl lg:grid-cols-[0.88fr_1.12fr]">

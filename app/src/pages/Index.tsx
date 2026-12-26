@@ -504,7 +504,6 @@ export default function Index() {
       />
 
       <HeroSection />
-      <OnboardingQuickStart />
 
       <section className="page-container space-y-5 pb-24 pt-6 sm:pt-7 md:space-y-8 md:pb-0 md:pt-8">
         {authLoading ? (
@@ -549,22 +548,6 @@ export default function Index() {
                 </Suspense>
               </DeferredSection>
             </MotionRevealSection>
-            <MotionRevealSection tone="soft" delayClassName="delay-300" accentOpacityClassName="opacity-18">
-              <DeferredSection>
-                <Suspense fallback={null}>
-                  <SuggestedPeopleRail />
-                </Suspense>
-              </DeferredSection>
-            </MotionRevealSection>
-            {hasLibraryActivity ? (
-              <MotionRevealSection tone="soft" delayClassName="delay-250" accentOpacityClassName="opacity-18">
-                <DeferredSection>
-                  <Suspense fallback={null}>
-                    <HomeStatsSnapshot watched={watched} watchlist={watchlist} />
-                  </Suspense>
-                </DeferredSection>
-              </MotionRevealSection>
-            ) : null}
           </>
         ) : (
           <>
@@ -582,13 +565,6 @@ export default function Index() {
             <MotionRevealSection tone="soft" delayClassName="delay-150" accentOpacityClassName="opacity-20">
               {discoveryHubSection}
             </MotionRevealSection>
-            <MotionRevealSection tone="soft" delayClassName="delay-250" accentOpacityClassName="opacity-18">
-              <DeferredSection>
-                <Suspense fallback={null}>
-                  <SuggestedPeopleRail />
-                </Suspense>
-              </DeferredSection>
-            </MotionRevealSection>
             {watchlistSection ? (
               <MotionRevealSection tone="soft" delayClassName="delay-250" accentOpacityClassName="opacity-22">
                 {watchlistSection}
@@ -599,20 +575,6 @@ export default function Index() {
                 {personalizedSection}
               </MotionRevealSection>
             )}
-            {hasListActivity ? (
-              <MotionRevealSection tone="soft" delayClassName="delay-300" accentOpacityClassName="opacity-16">
-                <DeferredSection>
-                  <Suspense fallback={null}>
-                    <HomeStatsSnapshot
-                      watched={watched}
-                      watchlist={watchlist}
-                      ctaHref="/signup"
-                      ctaLabel={t("home.syncToAccount", "Sync with Free Account")}
-                    />
-                  </Suspense>
-                </DeferredSection>
-              </MotionRevealSection>
-            ) : null}
           </>
         )}
       </section>

@@ -36,7 +36,6 @@ export default function Partnerships() {
       <SEO
         title={t("partnerships.seoTitle", "Partnership principles")}
         description={t("partnerships.seoDescription", "CineTrekker’s transparent principles for potential future sponsorships and commercial partnerships.")}
-        canonical="https://cinetrekker.vercel.app/partnerships"
       />
       <main className="page-container pt-20 pb-24 md:pb-12">
         <div className="mx-auto max-w-5xl space-y-7">

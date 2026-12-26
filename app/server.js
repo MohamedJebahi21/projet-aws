@@ -72,6 +72,31 @@ const DB_PASSWORD = process.env.DB_PASSWORD || "";
 let dbPool = null;
 let dbReady = false;
 
+// ── Redis Cache Client (Cache-Aside avatars pour réduire la latence S3) ─────
+const REDIS_URL = process.env.REDIS_URL || "redis://127.0.0.1:6379";
+let redisClient = null;
+let redisReady = false;
+
+async function initRedis() {
+  try {
+    const { createClient } = await import("redis");
+    redisClient = createClient({
+      url: REDIS_URL,
+      socket: { connectTimeout: 2000, reconnectStrategy: (retries) => (retries > 5 ? false : 2000) },
+    });
+    redisClient.on("error", () => { redisReady = false; });
+    redisClient.on("ready", () => {
+      redisReady = true;
+      console.log(`[Redis Cache] Connected on ${REDIS_URL}`);
+    });
+    await redisClient.connect();
+  } catch {
+    redisReady = false;
+  }
+}
+
+initRedis();
+
 if (DB_HOST && DB_PASSWORD) {
   dbPool = new Pool({
     host: DB_HOST,
@@ -169,6 +194,13 @@ function saveAndSyncImageToS3(userId, dataUrl) {
     }
     const localFile = path.join(DATA_DIR, filename);
     fs.writeFileSync(localFile, buffer);
+    if (redisClient && redisReady) {
+      const mime = ext === "jpg" ? "image/jpeg" : `image/${ext}`;
+      redisClient
+        .set(`avatar:${userId}`, JSON.stringify({ mime, data: matches[2] }), { EX: 86400 })
+        .then(() => console.log(`[Redis Cache] Cached avatar:${userId} (${mime})`))
+        .catch(() => {});
+    }
     if (S3_BUCKET_NAME) {
       // 1. Sauvegarde dans user_data/avatars/
       const s3Key1 = `user_data/avatars/${filename}`;
@@ -829,6 +861,7 @@ const server = http.createServer(async (req, res) => {
       availabilityZone: meta.availabilityZone,
       instanceId: meta.instanceId,
       database: dbStatus,
+      redis: redisReady ? "CONNECTED" : "DISABLED",
       s3: S3_BUCKET_NAME ? "READY" : "LOCAL_SIMULATED",
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
@@ -1454,9 +1487,25 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // 7b. Endpoint pour servir directement l'avatar en binaire depuis S3 / cache local (PNG/JPEG/WebP)
+  // 7b. Endpoint pour servir directement l'avatar en binaire (Redis Cache-Aside -> S3 / cache local)
   if ((pathname === "/api/user/avatar" || pathname === "/api/user/avatar.jpg" || pathname === "/api/sync/avatar.jpg") && req.method === "GET") {
     const userId = parsedUrl.searchParams.get("userId") || "default";
+    if (redisClient && redisReady) {
+      try {
+        const cachedRaw = await redisClient.get(`avatar:${userId}`);
+        if (cachedRaw) {
+          const parsed = JSON.parse(cachedRaw);
+          const buf = Buffer.from(parsed.data, "base64");
+          res.writeHead(200, {
+            "Content-Type": parsed.mime || "image/png",
+            "Cache-Control": "no-cache, must-revalidate",
+            "X-Avatar-Cache": "HIT-REDIS",
+          });
+          res.end(buf);
+          return;
+        }
+      } catch {}
+    }
     for (const ext of ["png", "jpg", "jpeg", "webp"]) {
       const filename = `avatar_${userId}.${ext}`;
       const localFile = path.join(DATA_DIR, filename);
@@ -1468,11 +1517,18 @@ const server = http.createServer(async (req, res) => {
       }
       if (fs.existsSync(localFile)) {
         const mime = ext === "jpg" ? "image/jpeg" : `image/${ext}`;
+        const buf = fs.readFileSync(localFile);
+        if (redisClient && redisReady) {
+          redisClient
+            .set(`avatar:${userId}`, JSON.stringify({ mime, data: buf.toString("base64") }), { EX: 86400 })
+            .catch(() => {});
+        }
         res.writeHead(200, {
           "Content-Type": mime,
           "Cache-Control": "no-cache, must-revalidate",
+          "X-Avatar-Cache": "MISS-S3",
         });
-        fs.createReadStream(localFile).pipe(res);
+        res.end(buf);
         return;
       }
     }

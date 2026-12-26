@@ -22,3 +22,13 @@ output "high_cpu_alarm_arn" {
   description = "ARN de l'alarme CPU élevé"
   value       = aws_cloudwatch_metric_alarm.high_cpu.arn
 }
+
+output "high_traffic_alarm_arn" {
+  description = "ARN de l'alarme trafic HTTP élevé"
+  value       = aws_cloudwatch_metric_alarm.high_traffic.arn
+}
+
+output "sns_alerts_topic_arn" {
+  description = "ARN du topic SNS de notification email des alarmes CloudWatch"
+  value       = aws_sns_topic.alerts.arn
+}

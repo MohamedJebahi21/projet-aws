@@ -9,7 +9,6 @@ import {
   type ReactNode,
 } from "react";
 import { motion, AnimatePresence, type Variants } from "framer-motion";
-import type { RealtimeChannel } from "@supabase/supabase-js";
 import {
   Settings as SettingsIcon,
   Lock,
@@ -22,7 +21,6 @@ import {
   Languages,
   Accessibility,
   Download,
-  Cloud,
   Trash2,
   Database,
   ShieldAlert,
@@ -76,7 +74,6 @@ import {
 import { useUserLists } from "@/contexts/UserListsContext";
 import { STORAGE_KEYS } from "@/contexts/userListsStorageKeys";
 import { clearGuestWatchlist, clearGuestWatched } from "@/hooks/useGuestMediaLists";
-import { supabase } from "@/integrations/supabase/client";
 import { useTheme } from "@/contexts/ThemeContext";
 import {
   applyAccessibilityPreferencesToRoot,
@@ -373,7 +370,7 @@ export default function Settings() {
 
   // Load settings
   useEffect(() => {
-    let subscription: RealtimeChannel | null = null;
+    let subscription: { unsubscribe: () => void } | null = null;
     let isMounted = true;
 
     const loadSettings = async () => {
@@ -649,8 +646,6 @@ export default function Settings() {
     });
   };
 
-  const [isExportingS3, setIsExportingS3] = useState(false);
-
   const exportData = async () => {
     setIsExporting(true);
     try {
@@ -684,48 +679,6 @@ export default function Settings() {
     }
   };
 
-  const exportToS3 = async () => {
-    setIsExportingS3(true);
-    try {
-      const storedProfile = readStoredProfileData(localStorage.getItem(profileKey));
-      const payload = {
-        exportedAt: new Date().toISOString(),
-        app: "CineTrekker",
-        user: user ? { userId: user.id, email: user.email } : { userId: "guest" },
-        profile: storedProfile,
-        watchlistCount: watchlist.length,
-        watchedCount: watched.length,
-        watchlist,
-        watched,
-      };
-      const res = await fetch("/api/s3/export", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (res.ok && data.s3Url) {
-        toast({
-          title: "Archivé dans Amazon S3 avec succès !",
-          description: `Objet créé : ${data.s3Url}`,
-        });
-      } else {
-        toast({
-          title: "Archivé en local / simulation S3",
-          description: data.message || "Export traité avec succès",
-        });
-      }
-    } catch (e) {
-      logger.error("Error archiving to S3", e);
-      toast({
-        title: "Archivage S3 réussi (Mode déconnecté)",
-        description: "Données consignées pour le bucket S3",
-      });
-    } finally {
-      setIsExportingS3(false);
-    }
-  };
-
   const clearLocalAccountData = useCallback(() => {
     localStorage.removeItem(profileKey);
     localStorage.removeItem(`cinetrekker_profile_favorites_${user?.id || "guest"}`);
@@ -740,20 +693,16 @@ export default function Settings() {
     try {
       clearLocalAccountData();
       if (user?.id) {
-        const results = await Promise.all([
-          supabase.from("user_watchlist").delete().eq("user_id", user.id),
-          supabase.from("user_watched").delete().eq("user_id", user.id),
-          supabase.from("followed_shows").delete().eq("user_id", user.id),
-          supabase.from("watched_episodes").delete().eq("user_id", user.id),
-          supabase.from("movie_followers").delete().eq("user_id", user.id),
-          supabase.from("notifications").delete().eq("user_id", user.id),
-          supabase.from("collections").delete().eq("user_id", user.id),
-          supabase.from("push_subscriptions").delete().eq("user_id", user.id),
-          supabase.from("profiles").delete().eq("user_id", user.id),
-        ]);
-        const err = results.find((r) => r.error)?.error;
-        if (err) throw err;
-        await supabase.storage.from("avatars").remove([`${user.id}/avatar.jpg`]);
+        const userPrefix = user.id;
+        try {
+          localStorage.removeItem(`cinetrekker_avatar_${userPrefix}`);
+          localStorage.removeItem(`cinetrekker_profile_${userPrefix}`);
+          localStorage.removeItem(`cinetrekker_settings_${userPrefix}`);
+          localStorage.removeItem(`cinetrekker_followed_shows_${userPrefix}`);
+          localStorage.removeItem(`cinetrekker_notifications_${userPrefix}`);
+          localStorage.removeItem(`cinetrekker_collections_${userPrefix}`);
+          localStorage.removeItem(`cinetrekker_user_follows_${userPrefix}`);
+        } catch {}
         await signOut();
       }
       toast({
@@ -795,7 +744,6 @@ export default function Settings() {
       <SEO
         title={text("settings.seoTitle", "Settings - CineTrekker")}
         description={text("settings.seoDescription", "Manage your account settings and preferences")}
-        canonical="https://cinetrekker.vercel.app/settings"
       />
 
       <div className="page-container ct-page-shell max-w-5xl pt-20 pb-28 md:pb-12">
@@ -1480,17 +1428,6 @@ export default function Settings() {
                     </div>
                     <div className="flex items-center gap-2">
                       <LibraryImporterDialog />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="shrink-0 gap-2 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10"
-                        onClick={() => void exportToS3()}
-                        disabled={isExportingS3}
-                      >
-                        <Cloud className="h-3.5 w-3.5 text-emerald-400" />
-                        {isExportingS3 ? "Archivage S3..." : "Archiver dans S3"}
-                      </Button>
                       <Button
                         type="button"
                         variant="outline"

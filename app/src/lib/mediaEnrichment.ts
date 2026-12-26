@@ -112,6 +112,6 @@ export async function enrichMediaItems<
       } as Media & TExtra;
     }
 
-    return createFallbackMedia(reference, extras) as Media & TExtra;
+    return createFallbackMedia({ ...reference, ...(item as object) }, extras) as Media & TExtra;
   });
 }

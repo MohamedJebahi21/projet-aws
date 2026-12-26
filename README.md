@@ -1,11 +1,14 @@
 # 🎬 CineTrekker — Infrastructure Cloud AWS 3-Tiers
 **Plateforme de Découverte de Films & Séries — Déploiement Cloud Résilient (us-east-1)**
 
+[![Terraform checks](https://github.com/MohamedJebahi21/projet-aws/actions/workflows/terraform.yml/badge.svg)](https://github.com/MohamedJebahi21/projet-aws/actions/workflows/terraform.yml)
 [![Terraform](https://img.shields.io/badge/IaC-Terraform_v1.9+-623CE4?logo=terraform)](https://www.terraform.io/)
 [![AWS](https://img.shields.io/badge/Cloud-AWS_FreeTier-FF9900?logo=amazon-aws)](https://aws.amazon.com/)
 [![React](https://img.shields.io/badge/Frontend-React_19_Vite-61DAFB?logo=react)](https://react.dev/)
 [![NodeJS](https://img.shields.io/badge/Runtime-Node.js_20-339933?logo=node.js)](https://nodejs.org/)
 [![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL_15-4169E1?logo=postgresql)](https://www.postgresql.org/)
+
+> **In English:** Terraform code that deploys CineTrekker on a highly available 3-tier AWS architecture in `us-east-1`: an Application Load Balancer in two public subnets, an EC2 Auto Scaling Group (with Node.js & Redis cache) in private subnets, a Multi-AZ RDS PostgreSQL database, a private encrypted S3 bucket, 3 stateless Network ACLs, hardened Security Groups, and CloudWatch monitoring with real-time Amazon SNS email alerts (`ALARM` & `OK`). Built to fit an AWS Academy Learner Lab budget. Every pull request runs `terraform fmt`, `validate`, TFLint, and Checkov.
 
 ---
 
@@ -48,6 +51,7 @@ Conformément à la structure normalisée du projet :
 ├── LANCER_DEMO_L6.bat            # Batch Windows L6 : Logs CloudWatch, Alarmes live, SGs & Secrets
 ├── LANCER_TEST_DE_CHARGE.bat     # Batch Windows de test de charge & Auto Scaling
 ├── test_de_charge.bat            # Menu interactif multi-scénarios de test de charge ASG
+├── Makefile                      # Points d'entrée Linux / macOS / WSL (make deploy, destroy, check)
 ├── README.md                     # Documentation d'exploitation et guide de démarrage
 ├── app/                          # Charge de travail applicative CineTrekker
 │   ├── dist/                     # Bundle React 19 / Vite optimisé
@@ -57,12 +61,12 @@ Conformément à la structure normalisée du projet :
 ├── infra/                        # Code Infrastructure as Code (Terraform)
 │   ├── environments/dev/         # Orchestration de l'environnement dev (main.tf, outputs.tf)
 │   └── modules/                  # Modules Terraform réutilisables
-│       ├── reseau/               # VPC multi-AZ, sous-réseaux, tables de routage, NAT, S3 Endpoint
+│       ├── reseau/               # VPC multi-AZ, sous-réseaux, 3 Network ACLs, NAT GW, S3 Endpoint
 │       ├── securite/             # Groupes de sécurité chaînés par référence (aucun 0.0.0.0/0 admin)
 │       ├── stockage/             # Bucket S3 privé chiffré, artefacts et secret DB
 │       ├── base-de-donnees/      # Amazon RDS PostgreSQL managé, sauvegardes automatiques
-│       ├── calcul/               # ALB, Target Group, Launch Template, ASG multi-AZ
-│       └── supervision/          # CloudWatch Logs, Dashboard métriques et 2 alarmes
+│       ├── calcul/               # ALB, Target Group, Launch Template (Node.js + Redis), ASG multi-AZ
+│       └── supervision/          # CloudWatch Logs (App/System), Topic SNS Email, Dashboard & 3 alarmes
 ├── scripts/                      # Scripts d'automatisation et exploitation (bonus Boto3)
 │   ├── deploy.ps1 / deploy.sh    # Reconstruction complète en 1 commande chronométrée (< 15 min)
 │   ├── destroy.ps1 / destroy.sh  # Destruction propre et arrêt immédiat de la facturation horaire

@@ -173,36 +173,7 @@ void initI18n()
       });
     }, { timeout: 3500 });
 
-    const isVercelHost =
-      typeof window !== "undefined" && /(?:^|\.)vercel\.app$/i.test(window.location.hostname);
-    const shouldLoadSpeedInsights =
-      import.meta.env.VITE_ENABLE_VERCEL_SPEED_INSIGHTS === "true" ||
-      (import.meta.env.PROD && isVercelHost);
 
-    if (shouldLoadSpeedInsights) {
-      // Defer non-critical Speed Insights script to avoid competing with initial paint.
-      const injectInsights = () => {
-        import("@vercel/speed-insights")
-          .then((mod: unknown) => {
-            const speedMod = mod as {
-              injectSpeedInsights?: () => void;
-              default?: { injectSpeedInsights?: () => void } | (() => void);
-            };
-            const runner =
-              typeof speedMod.injectSpeedInsights === "function"
-                ? speedMod.injectSpeedInsights
-                : typeof (speedMod.default as { injectSpeedInsights?: () => void })?.injectSpeedInsights === "function"
-                  ? (speedMod.default as { injectSpeedInsights: () => void }).injectSpeedInsights
-                  : typeof speedMod.default === "function"
-                    ? speedMod.default
-                    : null;
-            if (runner) runner();
-          })
-          .catch(() => undefined);
-      };
-
-      scheduleIdleTask(injectInsights, { timeout: 2500 });
-    }
   })
   .catch((err) => {
     renderFatalError(err);

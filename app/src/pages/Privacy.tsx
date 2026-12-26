@@ -34,7 +34,6 @@ export default function Privacy() {
           "privacy.seoDescription",
           "CineTrekker privacy policy and data handling practices",
         )}
-        canonical="https://cinetrekker.vercel.app/privacy"
       />
       <div className="mx-auto max-w-4xl py-10 space-y-6">
         <header className="ct-panel-strong p-6 md:p-7">
@@ -100,7 +99,7 @@ export default function Privacy() {
           </CardHeader>
           <CardContent className="space-y-3 text-muted-foreground leading-relaxed">
             <p>{safeT(t, "privacy.providersDesc", "CineTrekker relies on third-party providers for core operations, including authentication/session storage, movie and TV metadata, and optional analytics. These providers process only the data needed to deliver their parts of the service.")}</p>
-            <p>{safeT(t, "privacy.providersDesc2", "Examples include account infrastructure (such as Supabase), content metadata APIs (such as TMDB), and optional analytics/monitoring providers when enabled by consent and environment settings.")}</p>
+            <p>{safeT(t, "privacy.providersDesc2", "Examples include account infrastructure (such as AWS), content metadata APIs (such as TMDB), and optional analytics/monitoring providers when enabled by consent and environment settings.")}</p>
           </CardContent>
         </Card>
 

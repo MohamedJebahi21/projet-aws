@@ -8,7 +8,7 @@ const HIDDEN_RECOMMENDATIONS_STORAGE_ID = 'mywatch_hidden_recommendations';
 const logger = createLogger('hidden-recommendations');
 
 /**
- * Hook to fetch hidden recommendations from Supabase or localStorage
+ * Hook to fetch hidden recommendations from localStorage or backend
  */
 export function useHiddenRecommendationsQuery() {
   const { user } = useAuth();

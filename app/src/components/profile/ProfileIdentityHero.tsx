@@ -95,18 +95,20 @@ export function ProfileIdentityHero({
         <div className="profile-identity-layout flex items-start gap-4 sm:gap-7 lg:gap-8">
           <div className="flex w-20 shrink-0 flex-col items-center sm:w-28 sm:min-w-[7rem]">
             <div
-              className={cn("relative group cursor-pointer")}
-              tabIndex={0}
-              role="button"
-              aria-label={text("profile.avatarUploadHint", "Click or drop an image to update your avatar")}
+              className={cn("relative group", isEditMode && "cursor-pointer")}
+              tabIndex={isEditMode ? 0 : undefined}
+              role={isEditMode ? "button" : undefined}
+              aria-label={isEditMode ? text("profile.avatarUploadHint", "Click or drop an image to update your avatar") : undefined}
               onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
+                if (isEditMode && (e.key === "Enter" || e.key === " ")) {
                   e.preventDefault();
                   profilePhotoInputRef.current?.click();
                 }
               }}
               onClick={() => {
-                profilePhotoInputRef.current?.click();
+                if (isEditMode) {
+                  profilePhotoInputRef.current?.click();
+                }
               }}
               onDragOver={(event) => {
                 event.preventDefault();
@@ -126,7 +128,8 @@ export function ProfileIdentityHero({
                   <img
                     src={profilePhoto}
                     alt={text("profile.title", "Profile")}
-                    className="h-full w-full object-cover"
+                    className="h-full w-full object-cover object-center"
+                    loading="eager"
                   />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center">

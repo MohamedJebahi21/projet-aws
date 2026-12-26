@@ -4,8 +4,8 @@ import path from "node:path";
 const root = process.cwd();
 const dist = path.join(root, "dist");
 const entryHtml = path.join(dist, "index.html");
-const MAX_INITIAL_JS_BYTES = 1_650_000;
-const MAX_ENTRY_BYTES = 450_000;
+const MAX_INITIAL_JS_BYTES = 1_550_000;
+const MAX_ENTRY_BYTES = 420_000;
 
 function formatBytes(bytes) {
   return `${(bytes / 1024).toFixed(1)} KiB`;

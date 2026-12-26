@@ -2,7 +2,7 @@
  * Orchestrator Hook — pipeline coordinator for Continue Watching.
  *
  * Pipeline:
- * 1. Fetch raw Supabase data (followed_shows, watched_episodes)
+ * 1. Fetch user data (followed_shows, watched_episodes)
  * 2. Build UserShowProgress[] via progress.ts (pure, status derived ONCE)
  * 3. Rank shows via ranking.ts (pure, uses isShowDefinitelyCompleted)
  * 4. Batch-resolve TMDB details + seasons (parallel, cached)

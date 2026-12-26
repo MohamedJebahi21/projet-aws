@@ -203,7 +203,7 @@ export default function About() {
             {safeT(
               t,
               "about.techStackDesc",
-              "CineTrekker runs on a React + TypeScript front end with Vite, React Query for data orchestration, Supabase for auth and account data, and secure serverless APIs for protected integrations like recommendations, feedback, notifications, and content metadata proxying.",
+              "CineTrekker runs on a React + TypeScript front end with Vite, React Query for data orchestration, AWS 3-Tiers Architecture for auth and account data, and secure backend APIs for protected integrations like recommendations, feedback, notifications, and content metadata proxying.",
             )}
           </CardContent>
         </Card>

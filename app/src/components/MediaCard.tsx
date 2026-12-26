@@ -155,21 +155,21 @@ export const MediaCard = React.memo(function MediaCard({
     removeFromWatched,
   } = useUserLists();
   const { markEpisodeWatched } = useWatchedEpisodes();
-  const [optimisticInWatchlist, setOptimisticInWatchlist] = useState(false);
-  const [optimisticWatched, setOptimisticWatched] = useState(false);
+  const mediaType = useMemo(
+    () => mediaTypeProp ?? getMediaType(media),
+    [mediaTypeProp, media],
+  );
+  const inWatchlist = isInWatchlist(media.id, mediaType);
+  const watched = isWatched(media.id, mediaType);
+  const [optimisticInWatchlist, setOptimisticInWatchlist] = useState(inWatchlist);
+  const [optimisticWatched, setOptimisticWatched] = useState(watched);
   const [isWatchlistPending, setIsWatchlistPending] = useState(false);
   const [isWatchedPending, setIsWatchedPending] = useState(false);
   const [watchStatusModalOpen, setWatchStatusModalOpen] = useState(false);
 
   const title = useMemo(() => getMediaTitle(media), [media]);
   const year = useMemo(() => getMediaYear(media), [media]);
-  const mediaType = useMemo(
-    () => mediaTypeProp ?? getMediaType(media),
-    [mediaTypeProp, media],
-  );
   const posterAlt = getMediaAltText(title, mediaType, "poster");
-  const inWatchlist = isInWatchlist(media.id, mediaType);
-  const watched = isWatched(media.id, mediaType);
   const watchStatus = media.watchStatus;
   const rating = media.vote_average;
   const showInlineActions = true;
@@ -240,20 +240,14 @@ export const MediaCard = React.memo(function MediaCard({
         setIsWatchedPending(false);
       }
     } else {
-      // For TV shows, open modal to choose watch type
-      if (mediaType === "tv" && user) {
-        setWatchStatusModalOpen(true);
-      } else {
-        // Guests can still track watched titles locally.
-        setOptimisticWatched(true);
-        setIsWatchedPending(true);
-        try {
-          await addToWatched(media.id, mediaType);
-        } catch {
-          setOptimisticWatched(false);
-        } finally {
-          setIsWatchedPending(false);
-        }
+      setOptimisticWatched(true);
+      setIsWatchedPending(true);
+      try {
+        await addToWatched(media.id, mediaType);
+      } catch {
+        setOptimisticWatched(false);
+      } finally {
+        setIsWatchedPending(false);
       }
     }
   };

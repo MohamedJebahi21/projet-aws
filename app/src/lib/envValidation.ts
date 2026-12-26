@@ -40,7 +40,7 @@ export function validateClientEnv(): EnvConfig {
       "  2. Fill in the missing values (see .env.example for instructions)\n" +
       "  3. Restart your development server\n\n" +
       "For production deployment:\n" +
-      "  - Vercel: Add variables in Dashboard -> Settings -> Environment Variables\n" +
+      "  - AWS: Add variables in EC2 User Data, SSM Parameter Store, or environment configuration\n" +
       "  - Use VITE_ prefix for client-side variables\n";
 
     if (!import.meta.env.PROD) {

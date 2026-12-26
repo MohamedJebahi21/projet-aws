@@ -1,5 +1,5 @@
-// TMDB API Service - handles all TMDB API requests via edge function proxy
-// SECURITY: All requests routed through Supabase Edge Function - API key NEVER exposed to client
+// TMDB API Service - handles all TMDB API requests via AWS proxy
+// SECURITY: All requests routed through backend /api/tmdb-proxy
 import {
   Media,
   MediaDetails,
@@ -9,7 +9,6 @@ import {
   PersonSearchResult,
   WatchProviders,
 } from "@/types/media";
-import { BUILTIN_MOVIES, BUILTIN_TV_SHOWS, ALL_BUILTIN_MEDIA } from "@/data/builtinCatalog";
 import { SafetyLevel, type MaturityRating } from "@/lib/contentFilter";
 import { createLogger } from "@/lib/logger";
 import { createRequestReferenceError } from "@/lib/requestReference";
@@ -18,10 +17,7 @@ import { toDisplayTitle } from "@/lib/displayTitle";
 
 const TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p";
 const logger = createLogger("tmdb-client");
-const SUPABASE_URL = ENV.VITE_SUPABASE_URL;
-const SUPABASE_API_KEY = ENV.VITE_SUPABASE_ANON_KEY;
-const USE_SUPABASE_EDGE_PROXY = import.meta.env.DEV;
-const TMDB_PROXY_URL = getTmdbProxyUrl();
+const TMDB_PROXY_URL = "/api/tmdb-proxy";
 
 const CONTENT_POLICY_STORAGE_KEY = "cinetrekker_content_policy";
 const TMDB_CACHE_MAX_ENTRIES = 300;
@@ -132,7 +128,7 @@ export const getBackdropUrl = (
 };
 
 /**
- * Secure TMDB API fetch via Supabase Edge Function proxy
+ * Secure TMDB API fetch via AWS proxy
  * SECURITY: API key stored server-side only, never exposed to client
  * @param endpoint - TMDB API endpoint (e.g., '/movie/popular')
  * @param language - Language code (default: 'en')
@@ -144,11 +140,7 @@ const fetchTMDB = async <T>(
   extraParams: Record<string, string> = {},
   signal?: AbortSignal,
 ): Promise<T> => {
-  if (USE_SUPABASE_EDGE_PROXY && (!SUPABASE_URL || !SUPABASE_API_KEY)) {
-    throw new Error(
-      "TMDB proxy not configured. Check VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env",
-    );
-  }
+  // Direct AWS TMDB proxy
 
   const { maturityLevel } = parseMaturityFromStorage();
   const includeAdultFromStorage =
@@ -199,10 +191,7 @@ const fetchTMDB = async <T>(
         "Content-Type": "application/json",
       };
 
-      if (USE_SUPABASE_EDGE_PROXY && SUPABASE_API_KEY) {
-        headers.Authorization = `Bearer ${SUPABASE_API_KEY}`;
-        headers.apikey = SUPABASE_API_KEY;
-      }
+      // AWS proxy handles auth server-side
 
       const response = await fetch(`${TMDB_PROXY_URL}?${params.toString()}`, {
         headers,
@@ -219,7 +208,7 @@ const fetchTMDB = async <T>(
       // Explicit 401 handling - Stop retries immediately
       if (response.status === 401) {
         logger.error(
-          "401 Unauthorized: Invalid Supabase API key or expired session",
+          "401 Unauthorized: Invalid TMDB proxy response",
         );
         throw createRequestReferenceError("AUTHENTICATION_ERROR", {
           requestId,
@@ -287,82 +276,6 @@ const fetchTMDB = async <T>(
     if (error instanceof Error && error.message === "AUTHENTICATION_ERROR") {
       throw error;
     }
-
-    // Built-in resilient fallback for AWS 3-Tiers
-    logger.warn(`Using built-in fallback catalog for endpoint: ${endpoint}`);
-    if (endpoint.startsWith("/trending") || endpoint.startsWith("/discover") || endpoint.startsWith("/movie/popular") || endpoint.startsWith("/movie/now_playing") || endpoint.startsWith("/movie/top_rated")) {
-      const items = endpoint.includes("tv") ? BUILTIN_TV_SHOWS : BUILTIN_MOVIES;
-      return {
-        page: 1,
-        results: items as unknown as T,
-        total_pages: 1,
-        total_results: items.length,
-      } as unknown as T;
-    }
-
-    if (endpoint.startsWith("/search")) {
-      const query = (extraParams.query || "").toLowerCase();
-      const filtered = ALL_BUILTIN_MEDIA.filter((m) =>
-        (m.title || m.name || "").toLowerCase().includes(query) ||
-        (m.overview || "").toLowerCase().includes(query)
-      );
-      return {
-        page: 1,
-        results: (filtered.length > 0 ? filtered : ALL_BUILTIN_MEDIA) as unknown as T,
-        total_pages: 1,
-        total_results: filtered.length,
-      } as unknown as T;
-    }
-
-    if (endpoint.startsWith("/movie/") || endpoint.startsWith("/tv/")) {
-      const parts = endpoint.split("/");
-      const id = parseInt(parts[2], 10);
-      const isTv = endpoint.startsWith("/tv/");
-      const matched = ALL_BUILTIN_MEDIA.find((m) => m.id === id) || (isTv ? BUILTIN_TV_SHOWS[0] : BUILTIN_MOVIES[0]);
-      const details: MediaDetails = {
-        ...matched,
-        similar: { results: isTv ? BUILTIN_TV_SHOWS.filter(s => s.id !== id) : BUILTIN_MOVIES.filter(m => m.id !== id) },
-        recommendations: { results: isTv ? BUILTIN_TV_SHOWS.filter(s => s.id !== id) : BUILTIN_MOVIES.filter(m => m.id !== id) },
-        credits: {
-          cast: [
-            { id: 1, name: "Lead Actor", character: "Main Character", profile_path: null, order: 0 },
-            { id: 2, name: "Supporting Actor", character: "Secondary Character", profile_path: null, order: 1 },
-          ],
-          crew: [
-            { id: 3, name: "Visionary Director", job: "Director", department: "Directing", profile_path: null },
-          ],
-        },
-        videos: {
-          results: [
-            {
-              id: "official-trailer-1",
-              key: "YoHD9XEInc0",
-              name: "Official Trailer",
-              site: "YouTube",
-              type: "Trailer",
-              official: true,
-            },
-          ],
-        },
-      };
-      return details as unknown as T;
-    }
-
-    if (endpoint.startsWith("/genre/")) {
-      return {
-        genres: [
-          { id: 28, name: "Action" },
-          { id: 12, name: "Adventure" },
-          { id: 16, name: "Animation" },
-          { id: 35, name: "Comedy" },
-          { id: 80, name: "Crime" },
-          { id: 18, name: "Drama" },
-          { id: 878, name: "Science Fiction" },
-          { id: 53, name: "Thriller" },
-        ],
-      } as unknown as T;
-    }
-
     throw error;
   }
 };

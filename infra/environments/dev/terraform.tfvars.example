@@ -6,3 +6,11 @@ prefix      = "cinetrekker-dev"
 environment = "dev"
 db_name     = "cinetrekker"
 db_username = "dbadmin"
+
+alert_emails = [
+  "mohamed.jebahi21@gmail.com",
+  "lamerimohamed870@gmail.com",
+  "salmabenkahla40@gmail.com",
+  "arijchaibi51@gmail.com",
+  "Mohidinemoha5@gmail.com"
+]

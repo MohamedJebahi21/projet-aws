@@ -3,7 +3,7 @@
  *
  * SINGLE SOURCE OF TRUTH for completion and status derivation.
  *
- * Takes raw Supabase data (followed_shows, watched_episodes) and normalizes
+ * Takes user show data (followed_shows, watched_episodes) and normalizes
  * it into a single UserShowProgress[] model.
  *
  * ┌──────────────────────────────────────────────────────────────────────────┐
@@ -42,6 +42,7 @@ import type {
 } from "@/types/continueWatching";
 import type { FollowedShow, WatchedEpisode } from "@/hooks/useFollowedShows";
 import type { MediaDetails } from "@/types/media";
+import { BUILTIN_TV_SHOWS } from "@/data/builtinCatalog";
 
 /**
  * Create a stable episode key: "season-episode"
@@ -211,7 +212,7 @@ export function mergeTMDBMetadata(
 }
 
 /**
- * Build the unified UserShowProgress[] from the three Supabase data sources.
+ * Build the unified UserShowProgress[] from data sources.
  *
  * Merges by showId:
  * - All watch events from watched_episodes
@@ -294,10 +295,23 @@ export function buildUserShowProgress(input: {
       isFollowed: !!follow,
     });
 
+    const builtinShow = BUILTIN_TV_SHOWS.find((b) => b.id === showId);
+    const rawName = follow?.show_name;
+    const isCorruptedBreakingBad = showId !== 1396 && rawName === "Breaking Bad";
+    const resolvedName = isCorruptedBreakingBad
+      ? (builtinShow?.name ?? `Show ${showId}`)
+      : (rawName ?? builtinShow?.name ?? `Show ${showId}`);
+
+    const rawPoster = follow?.poster_path;
+    const isCorruptedPoster = showId !== 1396 && rawPoster?.includes("ztkUQFLlC19CCMYHW9o1zWhJRNq");
+    const resolvedPoster = isCorruptedPoster
+      ? (builtinShow?.poster_path ?? null)
+      : (rawPoster ?? builtinShow?.poster_path ?? null);
+
     result.push({
       showId,
-      showName: follow?.show_name ?? `Show ${showId}`,
-      posterPath: follow?.poster_path ?? null,
+      showName: resolvedName,
+      posterPath: resolvedPoster,
       status,
       watchedEpisodes: watchedKeys,
       lastWatchedEpisode:

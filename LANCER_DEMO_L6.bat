@@ -1,9 +1,9 @@
 @echo off
-title Demonstration en Direct Livrable L6 - Supervision, Alarmes, SGs & Secrets
+title Demonstration en Direct Livrable L6 - Supervision, Alarmes, SGs et Secrets
 color 0B
 
 echo ======================================================================
-echo    LIVRABLE L6 — DEMONSTRATION EN DIRECT (CLOUDWATCH, SGs, SECRETS)
+echo    LIVRABLE L6 - DEMONSTRATION EN DIRECT (LOGS, ALARMES, SECURITE)
 echo ======================================================================
 echo.
 python "%~dp0scripts\check_creds.py"

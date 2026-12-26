@@ -52,23 +52,8 @@ const MobileBottomNav = lazy(() =>
     default: mod.MobileBottomNav,
   })),
 );
-const CookieConsent = lazy(() =>
-  import("@/components/CookieConsent").then((mod) => ({
-    default: mod.CookieConsent,
-  })),
-);
 
-const isVercelHost =
-  typeof window !== "undefined" &&
-  /(?:^|\.)vercel\.app$/i.test(window.location.hostname);
-const shouldLoadVercelAnalytics =
-  import.meta.env.VITE_ENABLE_VERCEL_ANALYTICS === "true" ||
-  (import.meta.env.PROD && isVercelHost);
-const Analytics = lazy(() =>
-  import("@vercel/analytics/react").then((mod) => ({
-    default: mod.Analytics,
-  })),
-);
+
 
 function NetworkMonitor() {
   const { isOnline } = useNetworkStatus();
@@ -244,7 +229,7 @@ const App = () => {
                   </Suspense>
                 )}
                 <div className="ct-page-shell flex min-h-[100dvh] flex-col">
-                  <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground focus:outline-none focus:ring-2 focus:ring-ring">
+                  <a href="#main" className="skip-link rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground focus:outline-none focus:ring-2 focus:ring-ring">
                     {t("common.skipToMainContent", "Skip to main content")}
                   </a>
                   <UnifiedNav />
@@ -253,11 +238,7 @@ const App = () => {
                     id="main"
                     tabIndex={-1}
                     ref={containerRef}
-                    className={`flex-1 ${
-                      hasAcceptedConsent
-                        ? "pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] md:pb-10"
-                        : "pb-[max(10rem,var(--ct-cookie-consent-offset,10rem))] md:pb-10"
-                    }`}
+                    className="flex-1 pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-10"
                     {...handlers}
                   >
                     <ErrorBoundary onRetry={handleBoundaryRetry}>
@@ -318,14 +299,7 @@ const App = () => {
           </ContentPolicyProvider>
         </AuthProvider>
       </TooltipProvider>
-      {enableEnhancements && shouldLoadVercelAnalytics && hasAcceptedConsent && (
-        <Suspense fallback={null}>
-          <Analytics />
-        </Suspense>
-      )}
-      <Suspense fallback={null}>
-        <CookieConsent />
-      </Suspense>
+
     </ThemeProvider>
   );
 };

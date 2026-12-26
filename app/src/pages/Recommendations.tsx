@@ -613,7 +613,6 @@ export default function Recommendations() {
         <SEO
           title="Recommendations - CineTrekker"
           description="Personalized movie and TV show recommendations based on what you've watched"
-          canonical="https://cinetrekker.vercel.app/recommendations"
         />
         <div className="ct-page-shell min-h-screen">
           <div className="page-container flex min-h-[80vh] flex-col items-center justify-center pt-20">
@@ -682,7 +681,6 @@ export default function Recommendations() {
         <SEO
           title="Recommendations - CineTrekker"
           description="Personalized movie and TV show recommendations based on what you've watched"
-          canonical="https://cinetrekker.vercel.app/recommendations"
         />
         <div className="ct-page-shell min-h-screen">
           <div className="page-container flex min-h-[80vh] flex-col items-center justify-center pt-20">
@@ -747,7 +745,6 @@ export default function Recommendations() {
       <SEO
         title="Recommendations - CineTrekker"
         description="Personalized movie and TV show recommendations based on what you've watched"
-        canonical="https://cinetrekker.vercel.app/recommendations"
       />
 
       <div className="ct-page-shell min-h-screen">

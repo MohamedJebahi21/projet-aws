@@ -29,7 +29,6 @@ export default function Measurement() {
       <SEO
         title={t("measurement.seoTitle", "Measurement methodology")}
         description={t("measurement.seoDescription", "How CineTrekker handles consent-gated, privacy-preserving aggregate product measurement.")}
-        canonical="https://cinetrekker.vercel.app/measurement"
       />
       <main className="page-container pt-20 pb-24 md:pb-12">
         <div className="mx-auto max-w-4xl space-y-6">

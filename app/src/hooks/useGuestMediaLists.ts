@@ -15,10 +15,23 @@ function canUseStorage() {
   );
 }
 
-function dedupeItems(items: UserMediaItem[]) {
+function dedupeItems(items: UserMediaItem[]): UserMediaItem[] {
   const unique = new Map<string, UserMediaItem>();
   for (const item of items) {
-    unique.set(`${item.mediaType}-${item.mediaId}`, item);
+    if (!item || typeof item !== "object") continue;
+    const anyItem = item as unknown as Record<string, unknown>;
+    const rawType = String(item.mediaType || anyItem.media_type || anyItem.type || "movie").toLowerCase();
+    const mediaType: MediaType = rawType === "tv" ? "tv" : "movie";
+    const mediaId = Number(item.mediaId ?? anyItem.media_id ?? anyItem.id);
+    if (!isNaN(mediaId) && mediaId > 0) {
+      const normalized: UserMediaItem = {
+        ...item,
+        id: `${mediaType}-${mediaId}`,
+        mediaId,
+        mediaType,
+      };
+      unique.set(`${mediaType}-${mediaId}`, normalized);
+    }
   }
   return Array.from(unique.values());
 }

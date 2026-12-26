@@ -1,4 +1,4 @@
-import { supabase } from "@/integrations/supabase/client";
+// AWS deployment: browserPush subscription stored locally.
 import {
   readNotificationPreferences,
   syncNotificationPreferences,
@@ -99,10 +99,17 @@ export async function registerCineTrekkerServiceWorker() {
     return null;
   }
 
-  // `register()` resolves before the worker is necessarily active. Wait for the
-  // active worker, but fail visibly instead of leaving the Settings control stuck.
   const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
   return registration.active ? registration : waitForActiveServiceWorker();
+}
+
+function savePushSubscriptionLocally(userId: string, subscriptionData: { endpoint: string; p256dh: string; auth: string; is_active: boolean }) {
+  try {
+    const key = `cinetrekker_push_sub_${userId}`;
+    localStorage.setItem(key, JSON.stringify(subscriptionData));
+  } catch {
+    // ignore
+  }
 }
 
 export async function enableBrowserPush(userId: string) {
@@ -178,27 +185,8 @@ export async function enableBrowserPush(userId: string) {
   }
 
   const { endpoint, p256dh, auth } = getSubscriptionKeys(subscription);
-  const { error } = await supabase.from("push_subscriptions").upsert(
-    {
-      user_id: userId,
-      endpoint,
-      p256dh,
-      auth,
-      content_encoding: "aes128gcm",
-      user_agent: navigator.userAgent || null,
-      is_active: true,
-      last_seen_at: new Date().toISOString(),
-      revoked_at: null,
-    },
-    { onConflict: "endpoint" },
-  );
-
-  if (error) {
-    throw new BrowserPushError(
-      "CineTrekker could not save this device for browser alerts.",
-      "subscription_failed",
-    );
-  }
+  // Store subscription locally in browser
+  savePushSubscriptionLocally(userId, { endpoint, p256dh, auth, is_active: true });
 
   const preferences = readNotificationPreferences(userId);
   await syncNotificationPreferences(userId, {
@@ -222,21 +210,18 @@ export async function disableBrowserPush(userId: string) {
   if (subscription) {
     const endpoint = subscription.endpoint;
     await subscription.unsubscribe();
-    const { error } = await supabase
-      .from("push_subscriptions")
-      .update({
-        is_active: false,
-        revoked_at: new Date().toISOString(),
-        last_seen_at: new Date().toISOString(),
-      })
-      .eq("user_id", userId)
-      .eq("endpoint", endpoint);
-
-    if (error) {
-      throw new BrowserPushError(
-        "CineTrekker could not update this device's browser alert status.",
-        "subscription_failed",
-      );
+    // Update locally stored subscription status
+    try {
+      const key = `cinetrekker_push_sub_${userId}`;
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const data = JSON.parse(raw) as { endpoint: string; p256dh: string; auth: string; is_active: boolean };
+        if (data.endpoint === endpoint) {
+          localStorage.setItem(key, JSON.stringify({ ...data, is_active: false }));
+        }
+      }
+    } catch {
+      // ignore
     }
   }
 

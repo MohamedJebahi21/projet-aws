@@ -1,4 +1,4 @@
-import { supabase } from "@/integrations/supabase/client";
+// AWS deployment: TV episode progress stored in localStorage.
 
 export interface MarkedTvEpisode {
   id: string;
@@ -36,25 +36,81 @@ export interface BatchTvEpisodeInput {
   watchedStatus?: "watching" | "completed";
 }
 
+function getUserIdFromStorage(): string | null {
+  try {
+    // Try to get userId from auth storage keys
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith("cinetrekker_tv_episodes_")) {
+        return key.replace("cinetrekker_tv_episodes_", "");
+      }
+    }
+  } catch { /* ignore */ }
+  return null;
+}
+
+function getEpisodesKey(userId: string): string {
+  return `cinetrekker_tv_episodes_${userId}`;
+}
+
+function readEpisodes(userId: string): MarkedTvEpisode[] {
+  try {
+    const raw = localStorage.getItem(getEpisodesKey(userId));
+    if (!raw) return [];
+    return JSON.parse(raw) as MarkedTvEpisode[];
+  } catch {
+    return [];
+  }
+}
+
+function writeEpisodes(userId: string, episodes: MarkedTvEpisode[]): void {
+  try {
+    localStorage.setItem(getEpisodesKey(userId), JSON.stringify(episodes));
+  } catch { /* ignore */ }
+}
+
+// We need userId for these operations. It's passed implicitly via the auth context.
+// Store a "current user" key so these pure functions can reference it.
+let _currentUserId: string | null = null;
+export function setTvEpisodeProgressUserId(userId: string | null): void {
+  _currentUserId = userId;
+}
+
+function requireUserId(): string {
+  if (_currentUserId) return _currentUserId;
+  const id = getUserIdFromStorage();
+  if (id) return id;
+  throw new Error("No authenticated user for TV episode progress");
+}
+
 export async function markTvEpisodeWatched(
   input: MarkTvEpisodeInput,
 ): Promise<MarkedTvEpisode> {
-  const { data, error } = await supabase.rpc("mark_tv_episode_watched", {
-    p_show_id: input.showId,
-    p_season_number: input.seasonNumber,
-    p_episode_number: input.episodeNumber,
-    p_episode_name: input.episodeName ?? null,
-    p_air_date: input.airDate ?? null,
-    p_show_name: input.showName ?? null,
-    p_poster_path: input.posterPath ?? null,
-  });
+  const userId = requireUserId();
+  const episodes = readEpisodes(userId);
+  const id = `${userId}_${input.showId}_${input.seasonNumber}_${input.episodeNumber}`;
+  const watchedAt = new Date().toISOString();
 
-  if (error) throw error;
-  if (!data?.[0]) {
-    throw new Error("Episode mutation did not return the persisted episode");
-  }
+  const episode: MarkedTvEpisode = {
+    id,
+    user_id: userId,
+    show_id: input.showId,
+    season_number: input.seasonNumber,
+    episode_number: input.episodeNumber,
+    episode_name: input.episodeName ?? null,
+    air_date: input.airDate ?? null,
+    watched_at: watchedAt,
+  };
 
-  return data[0];
+  const filtered = episodes.filter(
+    (e) =>
+      !(e.show_id === input.showId &&
+        e.season_number === input.seasonNumber &&
+        e.episode_number === input.episodeNumber),
+  );
+  filtered.push(episode);
+  writeEpisodes(userId, filtered);
+  return episode;
 }
 
 export async function removeTvEpisodeWatched(
@@ -62,25 +118,35 @@ export async function removeTvEpisodeWatched(
   seasonNumber: number,
   episodeNumber: number,
 ): Promise<void> {
-  const { error } = await supabase.rpc("remove_tv_episode_watched", {
-    p_show_id: showId,
-    p_season_number: seasonNumber,
-    p_episode_number: episodeNumber,
-  });
-
-  if (error) throw error;
+  const userId = requireUserId();
+  const episodes = readEpisodes(userId);
+  const filtered = episodes.filter(
+    (e) =>
+      !(e.show_id === showId &&
+        e.season_number === seasonNumber &&
+        e.episode_number === episodeNumber),
+  );
+  writeEpisodes(userId, filtered);
 }
 
 export async function markTvEpisodesBatch(input: BatchTvEpisodeInput): Promise<void> {
-  const { error } = await supabase.rpc("mark_tv_episodes_batch", {
-    p_show_id: input.showId,
-    p_episodes: input.episodes,
-    p_show_name: input.showName ?? null,
-    p_poster_path: input.posterPath ?? null,
-    p_last_watched_season: input.lastWatchedSeason ?? null,
-    p_last_watched_episode: input.lastWatchedEpisode ?? null,
-    p_watched_status: input.watchedStatus ?? "watching",
-  });
+  const userId = requireUserId();
+  const episodes = readEpisodes(userId);
+  const watchedAt = new Date().toISOString();
 
-  if (error) throw error;
+  const newEpisodes: MarkedTvEpisode[] = input.episodes.map((ep) => ({
+    id: `${userId}_${input.showId}_${ep.season_number}_${ep.episode_number}`,
+    user_id: userId,
+    show_id: input.showId,
+    season_number: ep.season_number,
+    episode_number: ep.episode_number,
+    episode_name: ep.episode_name ?? null,
+    air_date: ep.air_date ?? null,
+    watched_at: watchedAt,
+  }));
+
+  // Upsert: remove existing entries for these episodes, add new ones
+  const newKeys = new Set(newEpisodes.map((e) => e.id));
+  const filtered = episodes.filter((e) => !newKeys.has(e.id));
+  writeEpisodes(userId, [...filtered, ...newEpisodes]);
 }

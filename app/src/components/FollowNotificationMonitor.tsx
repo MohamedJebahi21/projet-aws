@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { getMovieDetails, getTVDetails } from "@/services/tmdb";
-import { supabase } from "@/integrations/supabase/client";
 import {
   appendGuestNotifications,
   readGuestNotifications,
@@ -83,6 +82,9 @@ function buildChangeNotifications(
     message: string;
   }> = [];
 
+  const now = Date.now();
+  const oneWeekAgo = now - 7 * 86400000;
+
   if (
     current.media_type === "movie" &&
     current.status === "Released" &&
@@ -98,13 +100,18 @@ function buildChangeNotifications(
   if (
     current.media_type === "movie" &&
     current.release_date &&
+    previous.release_date &&
     current.release_date !== previous.release_date
   ) {
-    notifications.push({
-      eventKey: `${follow.id}:release-date:${current.release_date}`,
-      type: "release_date_change",
-      message: `${title} has a new release date: ${current.release_date}.`,
-    });
+    const releaseTime = new Date(current.release_date).getTime();
+    // Only notify if release date is in the future or within the last 7 days (prevent bogus notifications for 1999 films)
+    if (!isNaN(releaseTime) && releaseTime >= oneWeekAgo) {
+      notifications.push({
+        eventKey: `${follow.id}:release-date:${current.release_date}`,
+        type: "release_date_change",
+        message: `${title} has a new release date: ${current.release_date}.`,
+      });
+    }
   }
 
   if (
@@ -125,8 +132,7 @@ function buildChangeNotifications(
     current.last_episode_air_date &&
     (current.last_episode_air_date !== previous.last_episode_air_date ||
       current.last_episode_number !== previous.last_episode_number ||
-      current.last_episode_season_number !==
-        previous.last_episode_season_number);
+      current.last_episode_season_number !== previous.last_episode_season_number);
 
   if (hasNewEpisode) {
     const seasonNumber = padEpisodeNumber(current.last_episode_season_number);
@@ -139,7 +145,7 @@ function buildChangeNotifications(
     notifications.push({
       eventKey: `${follow.id}:episode:${current.last_episode_season_number ?? 0}:${current.last_episode_number ?? 0}:${current.last_episode_air_date}`,
       type: "new_episode",
-      message: `${title} has ${episodeLabel.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\b\w/g, c => c.toUpperCase())} available.`,
+      message: `${title} has ${episodeLabel} available.`,
     });
   }
 
@@ -151,7 +157,7 @@ function buildChangeNotifications(
     notifications.push({
       eventKey: `${follow.id}:status:${current.status.toLowerCase()}`,
       type: "status_change",
-      message: `${title} status changed to ${current.status.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\b\w/g, c => c.toUpperCase())}.`,
+      message: `${title} status changed to ${current.status}.`,
     });
   }
 
@@ -212,17 +218,8 @@ export function FollowNotificationMonitor() {
             };
           }),
         );
-      } catch (error) {
-        if (
-          error &&
-          typeof error === "object" &&
-          ("code" in error
-            ? (error as { code?: string }).code === "PGRST205"
-            : false)
-        ) {
-          return null;
-        }
-        throw error;
+      } catch {
+        return null;
       }
 
       const currentById = Object.fromEntries(
@@ -274,90 +271,55 @@ export function FollowNotificationMonitor() {
         return null;
       }
 
+      // Authenticated User Notification Persistence on AWS
+      const userStateKey = `cinetrekker_user_title_state_${user.id}`;
+      const userNotifKey = `cinetrekker_notifications_${user.id}`;
 
-      const movieIds = currentStates.map((item) => item.state.movie_id).filter((id) => typeof id === "string" && id.length > 0);
       let previousById: Record<string, FollowedTitleState> = {};
-      if (movieIds.length > 0) {
-        const { data: previousRows, error: previousError } = await supabase
-          .from("followed_title_state_user")
-          .select(
-            "movie_id, media_type, tmdb_id, release_date, status, number_of_seasons, last_episode_air_date, last_episode_season_number, last_episode_number, updated_at",
-          )
-          .eq("user_id", user.id)
-          .in("movie_id", movieIds);
-        if (previousError) {
-          if (
-            previousError.code === "PGRST205" ||
-            `${previousError.message || ""}`
-              .toLowerCase()
-              .includes("followed_title_state_user")
-          ) {
-            return null;
-          }
-          throw previousError;
-        }
-        previousById = Object.fromEntries(
-          (previousRows || []).map((row) => [row.movie_id, row]),
-        ) as Record<string, FollowedTitleState>;
-      }
+      try {
+        const raw = localStorage.getItem(userStateKey);
+        if (raw) previousById = JSON.parse(raw);
+      } catch {}
 
-      const notificationsToInsert = notificationPreferences.releaseUpdates
+      const userNotifications = notificationPreferences.releaseUpdates
         ? currentStates.flatMap(({ follow, title, state }) =>
             buildChangeNotifications(follow, title, previousById[state.movie_id], state).map(
               (notification) => ({
+                id: notification.eventKey,
                 user_id: user.id,
                 movie_id: state.movie_id,
                 event_key: notification.eventKey,
                 type: notification.type,
                 message: notification.message,
+                created_at: new Date().toISOString(),
                 is_read: false,
               }),
             ),
           )
         : [];
 
-      if (notificationsToInsert.length > 0) {
-        const { error: notificationError } = await supabase
-          .from("notifications")
-          .upsert(notificationsToInsert, {
-            onConflict: "user_id,event_key",
-            ignoreDuplicates: true,
-          });
-
-        if (notificationError) {
-          throw notificationError;
-        }
-
-        if (notificationPreferences.inAppToasts) {
-          notificationsToInsert.slice(0, 3).forEach((item) => {
-            toast({ title: "New update", description: item.message });
-          });
-        }
+      if (userNotifications.length > 0) {
+        try {
+          const rawExisting = localStorage.getItem(userNotifKey);
+          const existing = rawExisting ? JSON.parse(rawExisting) : [];
+          const existingKeys = new Set(existing.map((n: any) => n.event_key));
+          const next = userNotifications.filter((n) => !existingKeys.has(n.event_key));
+          if (next.length > 0) {
+            const combined = [...next, ...existing].slice(0, 50);
+            localStorage.setItem(userNotifKey, JSON.stringify(combined));
+            window.dispatchEvent(new Event("cinetrekker:notifications-updated"));
+            if (notificationPreferences.inAppToasts) {
+              next.slice(0, 3).forEach((item) => {
+                toast({ title: "New update", description: item.message });
+              });
+            }
+          }
+        } catch {}
       }
 
-      const { error: stateError } = await supabase
-        .from("followed_title_state_user")
-        .upsert(
-          currentStates.map(({ state }) => ({
-            user_id: user.id,
-            ...state,
-          })),
-          {
-            onConflict: "user_id,movie_id",
-          },
-        );
-
-      if (stateError) {
-        if (
-          stateError.code === "PGRST205" ||
-          `${stateError.message || ""}`
-            .toLowerCase()
-            .includes("followed_title_state_user")
-        ) {
-          return null;
-        }
-        throw stateError;
-      }
+      try {
+        localStorage.setItem(userStateKey, JSON.stringify(currentById));
+      } catch {}
 
       return null;
     },

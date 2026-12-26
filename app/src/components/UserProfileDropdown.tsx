@@ -101,6 +101,7 @@ export function UserProfileDropdown({
                       src={profilePhoto}
                       alt={userName}
                       className="h-full w-full rounded-full object-cover object-center"
+                      loading="eager"
                     />
                   ) : (
                     <UserIcon className="h-4.5 w-4.5 text-muted-foreground" />
@@ -145,11 +146,7 @@ export function UserProfileDropdown({
                   className="flex items-center gap-3 group cursor-pointer"
                   onClick={() => {
                     setIsOpen(false);
-                    if (user) {
-                      navigate('/profile');
-                    } else {
-                      navigate('/signup');
-                    }
+                    navigate('/profile');
                   }}
                 >
                   <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full ring-2 ring-primary/35">
@@ -158,6 +155,7 @@ export function UserProfileDropdown({
                         src={profilePhoto}
                         alt={userName}
                         className="h-full w-full object-cover object-center transition-all group-hover:ring-primary/60"
+                        loading="eager"
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center rounded-full bg-primary/20 transition-all group-hover:ring-primary/60">

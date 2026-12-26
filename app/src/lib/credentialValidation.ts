@@ -5,8 +5,7 @@ import { COMMON_STRINGS } from '@/lib/constants';
  * Security: Credential Validation Utility
  * 
  * This module provides client-side credential strength validation to enforce
- * strong security policies. Since Supabase's Leaked Credential Protection
- * is a paid feature, this provides defense-in-depth at the client level.
+ * strong security policies and defense-in-depth at the client level.
  * 
  * Requirements enforced:
  * - Minimum 8 characters

@@ -1,0 +1,3 @@
+# Show this repo as Terraform/HCL on GitHub: the CineTrekker app is the workload, not the project.
+app/** linguist-vendored
+docs/** linguist-documentation

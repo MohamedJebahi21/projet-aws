@@ -1,0 +1,657 @@
+% ==============================================================================
+% RAPPORT DE MINI PROJET — TEK-UP — OPTION CIM
+% Projet : CineTrekker — Infrastructure Cloud AWS 3-Tiers (Livrables L1 à L6)
+% Compilation recommandée : pdflatex (2 passes) ou Overleaf (pdfLaTeX)
+% ==============================================================================
+\documentclass[12pt,a4paper]{report}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[top=2.5cm,bottom=2.5cm,left=2.5cm,right=2.5cm]{geometry}
+\usepackage{mathptmx} % Police Times New Roman
+\usepackage{setspace}
+\onehalfspacing
+
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{listings}
+\usepackage[colorlinks=true,linkcolor=navy,citecolor=navy,urlcolor=navy]{hyperref}
+
+% Couleurs TEK-UP
+\definecolor{navy}{RGB}{22,48,88}
+\definecolor{slate}{RGB}{71,85,105}
+\definecolor{lightgray}{RGB}{244,246,249}
+
+% Légendes : Figure en dessous, Tableau au-dessus
+\captionsetup[figure]{position=bottom,labelfont=bf,font=small}
+\captionsetup[table]{position=top,labelfont=bf,font=small}
+
+% Style des en-têtes et pieds de page
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[R]{\small\textit{\leftmark}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+% Formatage des chapitres
+\titleformat{\chapter}[display]
+  {\normalfont\huge\bfseries\color{navy}}
+  {\chaptertitlename\ \thechapter}{12pt}{\Huge}
+\titlespacing*{\chapter}{0pt}{-10pt}{20pt}
+
+% Code listings
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{lightgray},
+  frame=single,
+  breaklines=true,
+  columns=fullflexible
+}
+
+\begin{document}
+
+% ==============================================================================
+% PAGE DE GARDE
+% ==============================================================================
+\begin{titlepage}
+  \centering
+  {\small République Tunisienne\\
+  Ministère de l'Enseignement Supérieur et de la Recherche Scientifique\\
+  \textbf{École Supérieure Privée des Technologies et d'Ingénierie — TEK-UP}\par}
+
+  \vspace{1.8cm}
+  {\LARGE\bfseries\color{navy} RAPPORT DE MINI PROJET\par}
+  \vspace{0.3cm}
+  {\large Option : Cloud, Infrastructure et Management (CIM — ING-4)\par}
+
+  \vspace{1.2cm}
+  \noindent\rule{\textwidth}{1.5pt}\\[0.4cm]
+  {\LARGE\bfseries Conception et Déploiement d'une Infrastructure Web 3-Tiers Hautement Disponible et Sécurisée sur AWS\\
+  \large Plateforme CineTrekker (Livrables L1 à L6)\par}
+  \noindent\rule{\textwidth}{1.5pt}
+
+  \vspace{1.5cm}
+  \begin{flushleft}
+  \textbf{Réalisé par :}\\[0.3cm]
+  \begin{tabular}{ll}
+    \textbf{Mohamed JEBAHI} & Product Owner \\
+    \textbf{Mohamed LAAMERI} & Scrum Master \& Lead Cloud Architect \\
+    \textbf{Salma KAHLA} & Data \& Sécurité Cloud (RDS / S3 / Secrets) \\
+    \textbf{Arij CHAIBI} & Ingénierie DevOps \& Automatisation \\
+    \textbf{Mouheddin KHARRAT} & SRE, Supervision CloudWatch \& Analyse UML \\
+  \end{tabular}
+  \vspace{1cm}
+
+  \textbf{Encadrant académique :} M. Hamdi CHEBBI — TEK-UP
+  \end{flushleft}
+
+  \vfill
+  {\large\textbf{Année universitaire : 2026 -- 2027}\par}
+\end{titlepage}
+
+% ==============================================================================
+% PAGES LIMINAIRES (Numérotation romaine)
+% ==============================================================================
+\pagenumbering{roman}
+
+\chapter*{Remerciements}
+\addcontentsline{toc}{chapter}{Remerciements}
+Nous adressons nos sincères remerciements à notre encadrant académique, M. Hamdi CHEBBI, pour la qualité de son accompagnement, la clarté de ses exigences techniques tout au long des six livrables et la pertinence de ses retours lors des revues d'avancement.
+
+Nous remercions également l'ensemble du corps enseignant de TEK-UP pour les connaissances transmises en architecture cloud, en sécurité des systèmes et en méthodologies agiles, ainsi que nos collègues de promotion pour les échanges constructifs durant la réalisation de ce projet.
+
+\tableofcontents
+\clearpage
+\listoffigures
+\addcontentsline{toc}{chapter}{Liste des figures}
+\clearpage
+\listoftables
+\addcontentsline{toc}{chapter}{Liste des tableaux}
+\clearpage
+
+\chapter*{Liste des abréviations}
+\addcontentsline{toc}{chapter}{Liste des abréviations}
+\begin{table}[htbp]
+  \centering
+  \caption{Liste des abréviations}
+  \begin{tabularx}{\textwidth}{lX}
+    \toprule
+    \textbf{Abréviation} & \textbf{Signification} \\
+    \midrule
+    ALB & Application Load Balancer \\
+    API & Application Programming Interface \\
+    ASG & Auto Scaling Group \\
+    AZ & Availability Zone (Zone de disponibilité) \\
+    CIM & Cloud, Infrastructure et Management \\
+    EBS & Elastic Block Store \\
+    EC2 & Elastic Compute Cloud \\
+    IaC & Infrastructure as Code \\
+    IGW & Internet Gateway \\
+    IMDSv2 & Instance Metadata Service Version 2 \\
+    NACL & Network Access Control List \\
+    NAT & Network Address Translation \\
+    PO / SM & Product Owner / Scrum Master \\
+    RDS & Relational Database Service \\
+    S3 & Simple Storage Service \\
+    SG & Security Group \\
+    SP & Story Points \\
+    SRE & Site Reliability Engineering \\
+    SSE-S3 & Server-Side Encryption with Amazon S3-Managed Keys \\
+    TMDB & The Movie Database \\
+    UML & Unified Modeling Language \\
+    VPC & Virtual Private Cloud \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+% ==============================================================================
+% CORPS DU RAPPORT (Numérotation arabe)
+% ==============================================================================
+\clearpage
+\pagenumbering{arabic}
+
+\chapter*{Introduction générale}
+\addcontentsline{toc}{chapter}{Introduction générale}
+\markboth{INTRODUCTION GÉNÉRALE}{INTRODUCTION GÉNÉRALE}
+
+Dans le contexte actuel de transformation numérique, les architectures applicatives modernes exigent un niveau élevé de disponibilité, de résilience et de sécurité tout en maintenant une maîtrise stricte des coûts d'exploitation. L'adoption du cloud public et des pratiques d'Infrastructure as Code (IaC) permet aujourd'hui d'automatiser le provisionnement complet d'environnements complexes de manière reproductible, auditable et versionnée [1], [2].
+
+Le présent projet s'inscrit dans le cadre du module \textit{Projet et Déploiement} de la filière ING-4-CIM à TEK-UP. Il porte sur la conception, l'automatisation par Terraform et l'exploitation sur Amazon Web Services (AWS Academy Learner Lab) d'une infrastructure web trois tiers hébergeant l'application \textbf{CineTrekker}, une plateforme web de découverte et de suivi de films et séries connectée à l'API \textit{The Movie Database} (TMDB).
+
+La problématique centrale adressée par ce projet est la suivante : \textit{comment concevoir, déployer et exploiter une architecture web trois tiers multi-zones sur AWS qui garantisse la haute disponibilité, l'isolation stricte des données, la sauvegarde et la restauration automatisées, l'observabilité en temps réel et le durcissement sécurité, tout en respectant les contraintes budgétaires (50 USD) et les restrictions IAM d'AWS Academy ?}
+
+Pour répondre à cette problématique, le groupe s'est fixé des objectifs vérifiables structurés autour des six livrables académiques (L1 à L6) :
+\begin{enumerate}[leftmargin=1.5cm]
+  \item Déployer par Terraform un réseau VPC multi-AZ segmenté en trois couches (publique, applicative privée, base de données privée) sans port d'administration exposé (L1--L2).
+  \item Assurer la haute disponibilité et l'élasticité automatique via un Application Load Balancer (ALB) et un Auto Scaling Group (ASG) de 2 à 4 instances EC2 (L3--L4).
+  \item Isoler les données utilisateur dans Amazon RDS PostgreSQL privé avec sauvegardes automatisées, restauration par snapshot, usage réel d'Amazon S3 (accéléré par cache Redis) et reconstruction complète depuis zéro (L5).
+  \item Mettre en place une supervision centralisée CloudWatch Logs, des alarmes déclenchables en direct, un durcissement des Security Groups et des Network ACLs, ainsi qu'une gestion chiffrée des secrets sans aucune fuite dans l'historique Git (L6).
+\end{enumerate}
+
+Ce rapport est organisé en quatre chapitres. Le chapitre 1 présente le contexte général du projet, l'étude de l'existant, la problématique et la méthodologie Scrum adoptée. Le chapitre 2 détaille l'état de l'art, la spécification des besoins, la modélisation UML et l'architecture globale. Le chapitre 3 décrit la réalisation de la Release 1 (socle applicatif et réseau/sécurité). Enfin, le chapitre 4 couvre la Release 2 (haute disponibilité, données L5, supervision et sécurité L6), les tests globaux et le bilan.
+
+% ==============================================================================
+% CHAPITRE 1 : CONTEXTE GÉNÉRAL DU PROJET
+% ==============================================================================
+\chapter{Contexte général du projet}
+
+Ce premier chapitre situe le projet CineTrekker dans son cadre académique et technique, analyse les approches existantes de déploiement cloud, formule la problématique et justifie le choix de la méthodologie agile Scrum.
+
+\section{Présentation du cadre académique}
+Ce projet est réalisé au sein de l'École Supérieure Privée des Technologies et d'Ingénierie (TEK-UP), dans le cadre de la formation d'ingénieurs en quatrième année, option Cloud, Infrastructure et Management (ING-4-CIM). Il s'étend sur un semestre organisé en jalons incrémentaux (livrables L1 à L6) évalués sur des démonstrations en direct.
+
+\section{Cadre du projet}
+L'environnement d'exécution imposé est un compte \textbf{AWS Academy Learner Lab} doté d'un crédit maximal de 50 USD et soumis à des politiques de contrôle de services (SCP) limitant certains services (tels que la création libre de rôles IAM personnalisés ou les services hors Free Tier). Le groupe doit donc concevoir une infrastructure de niveau production tout en intégrant une discipline stricte de destruction en fin de séance et des contournements conformes pour la gestion des secrets.
+
+\section{Étude de l'existant}
+Avant de définir notre architecture cible, nous avons analysé les pratiques courantes de déploiement d'applications web dans un environnement cloud étudiant ou PME.
+
+\subsection{Description de l'existant}
+Dans les déploiements classiques non industrialisés, les équipes provisionnent manuellement une instance EC2 unique via la console web AWS en y installant le serveur applicatif, la base de données et les fichiers statiques sur le même hôte, avec des ports d'administration (SSH 22) ouverts sur Internet.
+
+\subsection{Critique de l'existant}
+Cette approche manuelle présente des limites majeures : point de défaillance unique (SPOF), impossibilité de monter en charge automatiquement, absence de reproductibilité en cas de panne ou d'expiration de session, et exposition directe de la base de données ou des secrets applicatifs. Le Tableau~\ref{tab:comparatif-existant} synthétise cette comparaison.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Étude comparative des approches de déploiement}
+  \label{tab:comparatif-existant}
+  \begin{tabularx}{\textwidth}{lXXX}
+    \toprule
+    \textbf{Critère} & \textbf{Serveur unique manuel} & \textbf{PaaS managé} & \textbf{Notre architecture AWS 3-tiers IaC} \\
+    \midrule
+    Haute disponibilité & Non (SPOF) & Oui (abstraite) & Oui (Multi-AZ, ALB + ASG 2--4 EC2) \\
+    Isolation réseau & Aucune & Limitée & Stricte (3 tiers, SG chaînés, NACLs) \\
+    Reproductibilité & Faible (console) & Moyenne & Totale (Terraform \textit{destroy/apply}) \\
+    Maîtrise des coûts & Moyenne & Coût fixe élevé & Maîtrisée (scripts 1-clic, arrêt horaire) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Problématique}
+L'analyse de l'existant met en évidence le besoin d'une infrastructure entièrement automatisée par code, capable de tolérer la perte d'une zone de disponibilité, de protéger les données sensibles contre toute exposition Internet, et de fournir une observabilité complète sans accès SSH direct aux serveurs.
+
+\section{Solution proposée et objectifs}
+La solution retenue repose sur le couplage d'une application web conteneurisée logiquement (React 19 + Node.js/Express) et d'une infrastructure AWS 3-tiers déclarative sous Terraform.
+
+\subsection{Description de la solution proposée}
+L'architecture déploie un VPC dédié (\texttt{10.0.0.0/16}) sur deux zones de disponibilité (\texttt{us-east-1a} et \texttt{us-east-1b}), un Load Balancer public (ALB), un groupe d'Auto Scaling (ASG) exécutant Node.js et un cache Redis local en sous-réseaux privés, une base RDS PostgreSQL Multi-AZ isolée, un bucket S3 chiffré accessible via VPC Gateway Endpoint, et une pile de supervision CloudWatch complète.
+
+\subsection{Objectifs du projet}
+Les objectifs mesurables (SMART) du projet sont les suivants :
+\begin{itemize}[leftmargin=1.5cm]
+  \item \textbf{Objectif 1 (Disponibilité)} : Maintenir un service HTTP 200 sur \texttt{/health} avec bascule automatique et temps de reconstruction complète inférieur à 15 minutes.
+  \item \textbf{Objectif 2 (Sécurité)} : Zéro port SSH/RDP ou base de données exposé sur \texttt{0.0.0.0/0}, 100\,\% des volumes EBS, S3 et RDS chiffrés au repos, et 0 secret dans l'historique Git.
+  \item \textbf{Objectif 3 (Observabilité \& Élasticité)} : Remontée des logs applicatifs et système sous 5 secondes dans CloudWatch et déclenchement d'alarmes + scale-out ASG en moins de 60 secondes sous charge.
+\end{itemize}
+
+\section{Méthodologie de travail}
+Afin de livrer de manière incrémentale les six livrables tout en coordonnant cinq intervenants aux profils complémentaires, le groupe a adopté la méthodologie agile Scrum.
+
+\subsection{Étude comparative des méthodologies}
+Le Tableau~\ref{tab:methodologies} compare les méthodologies envisagées pour ce projet.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Comparaison des méthodologies de gestion de projet}
+  \label{tab:methodologies}
+  \begin{tabularx}{\textwidth}{lXXX}
+    \toprule
+    \textbf{Critère} & \textbf{Cycle en cascade} & \textbf{Cycle en V} & \textbf{Scrum} \\
+    \midrule
+    Gestion du changement & Rigide & Tardive & Souple par itérations courtes \\
+    Livraisons intermédiaires & En fin de projet & Après validation finale & À chaque sprint (L1 à L6) \\
+    Implication & Faible en cours de route & Moyenne & Continue (revues hebdomadaires) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Choix et justification de Scrum}
+Le choix de Scrum s'impose naturellement car les livrables du module (L1 à L6) s'enchaînent par incréments fonctionnels et techniques vérifiables en séance. Chaque sprint permet de livrer un périmètre testable en direct (catalogue TMDB, puis réseau/auth, puis S3/ALB/ASG, puis RDS/L5 et supervision/L6).
+
+\subsection{Rôles Scrum dans le projet}
+La répartition des rôles au sein de l'équipe de cinq étudiants respecte strictement la séparation Scrum entre Product Owner, Scrum Master et équipe de développement (Tableau~\ref{tab:roles-scrum}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Répartition des rôles Scrum}
+  \label{tab:roles-scrum}
+  \begin{tabularx}{\textwidth}{lXl}
+    \toprule
+    \textbf{Rôle} & \textbf{Responsabilités principales} & \textbf{Membre} \\
+    \midrule
+    Product Owner & Vision produit, priorisation du Product Backlog, critères d'acceptation et alignement métier. & Mohamed JEBAHI \\
+    Scrum Master & Animation des cérémonies, levée des blocages AWS Academy (SCP), architecture IaC Terraform. & Mohamed LAAMERI \\
+    Équipe de dev (Data / Sécurité) & Chaînage des Security Groups, NACLs, RDS privé, sauvegardes automatiques, chiffrement S3 et secrets. & Salma KAHLA \\
+    Équipe de dev (DevOps) & Scripts 1-clic \textit{deploy/destroy}, packaging applicatif et test de charge (\texttt{test\_de\_charge.bat}). & Arij CHAIBI \\
+    Équipe de dev (SRE / UML) & Dashboard et alarmes CloudWatch, tests de résilience (chaos), diagrammes UML et livrables. & Mouheddin KHARRAT \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Langage de modélisation}
+Le langage \textbf{UML 2.5} (Unified Modeling Language) a été retenu pour formaliser les besoins fonctionnels (diagramme de cas d'utilisation) et le modèle métier (diagramme de classes) à l'aide de Draw.io (\texttt{diagrams.net}), garantissant une cohérence directe avec l'implémentation Node.js et le schéma PostgreSQL.
+
+% ==============================================================================
+% CHAPITRE 2 : ÉTAT DE L'ART ET SPÉCIFICATION DES BESOINS
+% ==============================================================================
+\chapter{État de l'art et spécification des besoins}
+
+Ce chapitre pose les fondements technologiques du projet, compare les solutions candidates, spécifie les besoins fonctionnels et non fonctionnels de CineTrekker, puis présente la modélisation UML, le Product Backlog et l'architecture cloud cible.
+
+\section{Concepts fondamentaux}
+Les choix techniques du projet s'appuient sur quatre concepts clés du cloud engineering moderne [1], [3], [4].
+
+\subsection{Architecture 3-Tiers Multi-AZ et Isolation Réseau}
+Une architecture 3-tiers sépare strictement la présentation/routage public (Tier 1 : ALB et NAT Gateway), le traitement applicatif privé (Tier 2 : instances EC2 sans IP publique) et la persistance des données (Tier 3 : RDS PostgreSQL en sous-réseaux isolés sans route Internet). Le déploiement sur deux zones de disponibilité (\texttt{us-east-1a} et \texttt{us-east-1b}) élimine tout point de défaillance unique [1].
+
+\subsection{Infrastructure as Code (IaC) et Cache-Aside Redis}
+L'Infrastructure as Code permet de décrire l'ensemble des ressources cloud dans des fichiers déclaratifs versionnés sous Git [2]. Côté applicatif, le patron \textit{Cache-Aside} via \textbf{Redis} stocke en mémoire vive les avatars récupérés depuis Amazon S3 (\texttt{avatar:<userId>}, TTL 24\,h) afin de réduire la latence et les appels S3 répétés [7].
+
+\section{Étude comparative et benchmark}
+Le Tableau~\ref{tab:benchmark} justifie le choix de Terraform par rapport aux autres outils d'automatisation cloud.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Benchmark des technologies IaC candidates}
+  \label{tab:benchmark}
+  \begin{tabularx}{\textwidth}{lccc}
+    \toprule
+    \textbf{Critère (poids)} & \textbf{Terraform (HCL)} & \textbf{AWS CloudFormation} & \textbf{Scripts AWS CLI} \\
+    \midrule
+    Modularité et lisibilité (30\,\%) & 18/20 & 14/20 & 9/20 \\
+    Gestion d'état et destruction propre (30\,\%) & 19/20 & 16/20 & 6/20 \\
+    Portabilité multi-cloud (20\,\%) & 19/20 & 5/20 & 8/20 \\
+    Rapidité de prise en main (20\,\%) & 17/20 & 14/20 & 15/20 \\
+    \midrule
+    \textbf{Score pondéré (/20)} & \textbf{18,3} & \textbf{13,0} & \textbf{9,1} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Positionnement de la solution}
+Contrairement à un déploiement statique simple, notre solution combine un front-end React dynamique, un backend Node.js servant de proxy sécurisé vers TMDB [8] et de passerelle SQL/S3/Redis, et une infrastructure Terraform complète incluant tests de charge, injection de pannes (Chaos Engineering) et audit automatisé de conformité.
+
+\section{Spécification des besoins}
+Les besoins du système CineTrekker sont structurés autour des acteurs identifiés, des besoins fonctionnels et des contraintes non fonctionnelles mesurables.
+
+\subsection{Identification des acteurs}
+\begin{itemize}[leftmargin=1.5cm]
+  \item \textbf{Visiteur} : utilisateur anonyme pouvant consulter le catalogue, rechercher des médias et afficher les fiches détaillées.
+  \item \textbf{Utilisateur Authentifié} : hérite du Visiteur et accède à la gestion de ses listes (Watchlist/Watched), aux recommandations, au profil avec avatar S3 et à l'export cloud.
+  \item \textbf{Systèmes externes} : \texttt{API TMDB} (métadonnées et bandes-annonces) et \texttt{Amazon S3 / RDS} (avatars, exports et données persistantes).
+\end{itemize}
+
+\subsection{Besoins fonctionnels}
+\begin{itemize}[leftmargin=1.5cm]
+  \item \textbf{BF-1} : Consulter les films populaires, à l'affiche et à venir via l'API TMDB.
+  \item \textbf{BF-2} : Rechercher un film ou une série et consulter sa fiche détaillée (synopsis, casting, saisons, épisodes et bande-annonce YouTube).
+  \item \textbf{BF-3} : Créer un compte utilisateur et s'authentifier de manière sécurisée.
+  \item \textbf{BF-4} : Gérer ses listes personnelles (\textit{Watchlist} et \textit{Watched}) persistées dans RDS PostgreSQL.
+  \item \textbf{BF-5} : Téléverser une photo de profil (PNG/JPG) stockée en tant qu'objet binaire réel dans S3 et mise en cache dans Redis.
+  \item \textbf{BF-6} : Exporter ses listes vers Amazon S3.
+\end{itemize}
+
+\subsection{Besoins non fonctionnels}
+\begin{itemize}[leftmargin=1.5cm]
+  \item \textbf{BNF-1 (Performance)} : Temps de réponse du endpoint \texttt{/health} inférieur à 50\,ms et service des avatars depuis Redis sans appel S3 lors des hits cache.
+  \item \textbf{BNF-2 (Disponibilité)} : Tolérance à la perte d'une instance ou d'une AZ grâce à l'ASG (\texttt{min=2}, \texttt{max=4}) et RDS Multi-AZ.
+  \item \textbf{BNF-3 (Sécurité)} : Chiffrement au repos (EBS, S3 SSE-S3, RDS), zéro port SSH/DB public, SG chaînés et 3 NACLs stateless.
+  \item \textbf{BNF-4 (Budget)} : Coût horaire compatible avec le crédit AWS Academy de 50 USD (~0,42 USD par séance de 3\,h) grâce à la destruction automatisée.
+\end{itemize}
+
+\subsection{Diagramme de cas d'utilisation global}
+La Figure~\ref{fig:use-case} illustre les interactions entre le Visiteur, l'Utilisateur Authentifié (qui hérite du Visiteur), les cas d'utilisation avec relation \texttt{<<include>>} vers \textit{S'authentifier}, et les systèmes externes.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\textwidth]{../presentation/uml_use_case.png}
+  \caption{Diagramme de cas d'utilisation global de CineTrekker}
+  \label{fig:use-case}
+\end{figure}
+
+La Figure~\ref{fig:class-diagram} présente le diagramme de classes UML modélisant les entités métier (\texttt{Utilisateur}, \texttt{ProfilUtilisateur}, \texttt{ListePersonnelle}, \texttt{ElementListe}), la hiérarchie \texttt{Media} (\texttt{Film}, \texttt{Serie}, \texttt{Saison}, \texttt{Episode}), ainsi que \texttt{Genre} et \texttt{BandeAnnonce}.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\textwidth]{../presentation/uml_class.png}
+  \caption{Diagramme de classes UML du modèle métier CineTrekker}
+  \label{fig:class-diagram}
+\end{figure}
+
+\section{Pilotage du projet avec Scrum}
+Le pilotage repose sur un Product Backlog de 12 User Stories totalisant 70 Story Points, réparties en deux Releases et quatre Sprints.
+
+\subsection{Backlog produit}
+Le Tableau~\ref{tab:backlog-produit} recense l'ensemble des 12 User Stories livrées.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Backlog produit complet de CineTrekker (70 Story Points)}
+  \label{tab:backlog-produit}
+  \begin{tabularx}{\textwidth}{lXlcc}
+    \toprule
+    \textbf{ID} & \textbf{User Story} & \textbf{Priorité} & \textbf{SP} & \textbf{Statut} \\
+    \midrule
+    US-01 & Consulter les films populaires, à l'affiche et à venir (TMDB). & P0 & 5 & Terminé \\
+    US-02 & Ouvrir la fiche détaillée d'un film ou d'une série (saisons, épisodes, trailer). & P0 & 8 & Terminé \\
+    US-03 & Créer un compte, se connecter et gérer son profil. & P0 & 5 & Terminé \\
+    US-04 & Gérer sa Watchlist et sa liste Watched. & P1 & 5 & Terminé \\
+    US-05 & Téléverser une photo de profil PNG/JPG dans Amazon S3 (cache Redis). & P1 & 5 & Terminé \\
+    US-06 & Exporter ses listes (Watchlist / Watched) vers Amazon S3. & P2 & 3 & Terminé \\
+    US-07 & Déployer un VPC multi-AZ (public, app privé, DB privé) avec Terraform. & P0 & 8 & Terminé \\
+    US-08 & Exposer l'app via un ALB public devant un ASG (2 à 4 EC2). & P0 & 8 & Terminé \\
+    US-09 & Déployer un RDS PostgreSQL privé avec backups auto et restauration snapshot (L5). & P0 & 8 & Terminé \\
+    US-10 & Disposer de scripts 1-clic de reconstruction et destruction (\textit{deploy/destroy}). & P0 & 5 & Terminé \\
+    US-11 & Superviser l'app via CloudWatch (Logs, 3 alarmes) et démontrer l'auto-scaling (L6). & P1 & 5 & Terminé \\
+    US-12 & Finaliser notifications, statistiques et durcissement sécurité SG/NACL/Secrets (L6). & P2 & 5 & Terminé \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Planification des releases}
+Le Tableau~\ref{tab:planification-releases} détaille le découpage en deux Releases et quatre Sprints.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Planification des releases et des sprints}
+  \label{tab:planification-releases}
+  \begin{tabularx}{\textwidth}{llXc}
+    \toprule
+    \textbf{Release} & \textbf{Sprint} & \textbf{Objectif} & \textbf{Vélocité} \\
+    \midrule
+    Release 1 & Sprint 1 & Socle applicatif CineTrekker et intégration API TMDB & 13 / 13 SP \\
+    Release 1 & Sprint 2 & Authentification, listes, VPC multi-AZ, Security Groups et NACLs & 18 / 18 SP \\
+    Release 2 & Sprint 3 & Stockage S3 réel, cache Redis, ALB + ASG et scripts 1-clic & 21 / 21 SP \\
+    Release 2 & Sprint 4 & L5 (RDS privé, snapshot) et L6 (CloudWatch, alarmes, secrets) & 18 / 18 SP \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Architecture de la solution}
+L'architecture déployée dans la région \texttt{us-east-1} repose sur une séparation stricte des couches réseau et applicatives.
+
+\subsection{Architecture logique et physique}
+Comme le montre la Figure~\ref{fig:aws-arch}, le trafic utilisateur entre par l'Internet Gateway vers l'ALB réparti sur les deux sous-réseaux publics, puis est routé vers les instances EC2 \texttt{t3.micro} privées gérées par l'Auto Scaling Group. Les appels sortants vers TMDB transitent par la NAT Gateway, tandis que les flux vers S3 empruntent gratuitement le S3 VPC Gateway Endpoint.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\textwidth]{../presentation/aws_architecture.png}
+  \caption{Architecture physique et de déploiement AWS 3-tiers de CineTrekker}
+  \label{fig:aws-arch}
+\end{figure}
+
+Le plan d'adressage du VPC \texttt{10.0.0.0/16} est structuré sur six sous-réseaux :
+\begin{itemize}[leftmargin=1.5cm]
+  \item \textbf{Sous-réseaux publics} : \texttt{10.0.1.0/24} (\texttt{us-east-1a}) et \texttt{10.0.2.0/24} (\texttt{us-east-1b}) — ALB et NAT Gateway.
+  \item \textbf{Sous-réseaux privés applicatifs} : \texttt{10.0.11.0/24} (\texttt{us-east-1a}) et \texttt{10.0.12.0/24} (\texttt{us-east-1b}) — ASG EC2 + Redis local.
+  \item \textbf{Sous-réseaux privés base de données} : \texttt{10.0.21.0/24} (\texttt{us-east-1a}) et \texttt{10.0.22.0/24} (\texttt{us-east-1b}) — RDS PostgreSQL isolé (sans route Internet).
+\end{itemize}
+
+\section{Environnement de travail}
+Le Tableau~\ref{tab:stack-tech} résume l'environnement logiciel et les choix technologiques retenus.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Technologies utilisées et justification}
+  \label{tab:stack-tech}
+  \begin{tabularx}{\textwidth}{llX}
+    \toprule
+    \textbf{Couche} & \textbf{Technologie} & \textbf{Justification du choix} \\
+    \midrule
+    Frontend & React 19 / Vite & Interface réactive, rendu rapide et consommation fluide de l'API TMDB. \\
+    Backend & Node.js / Express (port 8080) & Proxy TMDB, API REST, health check \texttt{/health}, stress test \texttt{/api/stress}. \\
+    Cache & Redis 6 (local sur EC2) & Mise en cache mémoire des avatars S3 (\texttt{avatar:<userId>}) pour réduire la latence. \\
+    Base de données & Amazon RDS PostgreSQL 15 & Stockage relationnel géré (\texttt{users}, \texttt{profiles}, \texttt{user\_lists}), Multi-AZ et sauvegardé. \\
+    Stockage & Amazon S3 (SSE-S3) & Avatars PNG/JPG, exports cloud, archive applicative et secret DB chiffré. \\
+    IaC \& DevOps & Terraform $\ge$ 1.5, PowerShell, Python & Provisionnement, tests de charge, audit de conformité et démonstrations automatisées. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+% ==============================================================================
+% CHAPITRE 3 : RELEASE 1 — SOCLE APPLICATIF & RÉSEAU / SÉCURITÉ
+% ==============================================================================
+\chapter{Release 1 — Socle applicatif et infrastructure réseau}
+
+Ce chapitre décrit l'implémentation de la Release 1, couvrant les Sprints 1 et 2 : développement du cœur applicatif CineTrekker et mise en place de l'isolation réseau multi-AZ sur AWS.
+
+\section{Backlog de la Release 1}
+La Release 1 regroupe les User Stories US-01, US-02, US-03, US-04 et US-07 pour un total de 31 Story Points.
+
+\section{Sprint 1 : Socle applicatif et intégration TMDB}
+L'objectif du Sprint 1 (13 SP) est de fournir une application web fonctionnelle interrogeant les données réelles de films et séries.
+
+\subsection{Analyse et conception}
+Le serveur Node.js (\texttt{app/server.js}) expose un proxy sécurisé \texttt{/api/tmdb-proxy} évitant d'exposer la clé API TMDB côté navigateur. Les données retournées alimentent le catalogue (populaires, à l'affiche, à venir) et les fiches détaillées.
+
+\subsection{Réalisation et validation}
+L'interface React permet la navigation par catégories, la recherche multi-critères et la lecture des bandes-annonces YouTube ainsi que des saisons et épisodes des séries. Des tests fonctionnels ont validé le chargement complet des fiches et l'exclusion des films anciens de la rubrique \textit{À venir}.
+
+\section{Sprint 2 : Authentification, VPC Multi-AZ, Security Groups et NACLs}
+Le Sprint 2 (18 SP) introduit la gestion des comptes utilisateurs, des listes et la fondation réseau sécurisée dans Terraform (\texttt{infra/modules/reseau} et \texttt{infra/modules/securite}).
+
+\subsection{Isolation réseau et Network ACLs}
+Le module \texttt{reseau} crée le VPC, l'Internet Gateway, la NAT Gateway, les tables de routage dédiées par couche et le \texttt{aws\_vpc\_endpoint.s3}. Pour renforcer la défense en profondeur (niveau sous-réseau sans état), trois \textbf{Network ACLs} (\texttt{aws\_network\_acl}) ont été déployées :
+\begin{itemize}[leftmargin=1.5cm]
+  \item \textbf{NACL Publique} : autorise HTTP 80 entrant, HTTPS 443 et les ports éphémères (\texttt{1024--65535}) pour les retours.
+  \item \textbf{NACL App Privée} : autorise le trafic depuis le VPC (\texttt{10.0.0.0/16}) sur le port \texttt{8080} et les retours éphémères.
+  \item \textbf{NACL DB Privée} : autorise exclusivement le port PostgreSQL \texttt{5432} depuis les sous-réseaux applicatifs privés (\texttt{10.0.11.0/24} et \texttt{10.0.12.0/24}), avec zéro règle vers \texttt{0.0.0.0/0}.
+\end{itemize}
+
+\subsection{Chaînage des Security Groups}
+Le module \texttt{securite} applique un chaînage strict par identifiant de groupe de sécurité : \texttt{alb-sg} $\rightarrow$ \texttt{app-sg} (port 8080) $\rightarrow$ \texttt{rds-sg} (port 5432). Aucun port d'administration SSH (22) ou RDP (3389) n'est ouvert ; la maintenance s'effectue via AWS Systems Manager (SSM).
+
+\section{Bilan de la Release 1}
+À l'issue du Sprint 2, les 5 User Stories de la Release 1 (31/31 SP, soit 100\,\%) sont validées et opérationnelles.
+
+% ==============================================================================
+% CHAPITRE 4 : RELEASE 2 — HAUTE DISPONIBILITÉ, DONNÉES L5 & SÉCURITÉ L6
+% ==============================================================================
+\chapter{Release 2 — Haute disponibilité, données (L5) et supervision/sécurité (L6)}
+
+Ce chapitre détaille la Release 2 (Sprints 3 et 4, 39 SP), dédiée à l'élasticité sous charge, à la persistance et sauvegarde des données (L5), ainsi qu'à la supervision centralisée, aux alarmes en direct, au durcissement sécurité et à la gestion des secrets (L6).
+
+\section{Backlog de la Release 2}
+La Release 2 couvre les User Stories US-05, US-06, US-08, US-09, US-10, US-11 et US-12 (39 Story Points).
+
+\section{Sprint 3 : Stockage S3, Cache Redis, ALB + ASG et Scripts 1-Clic}
+Le Sprint 3 (21 SP) met en place la couche de calcul haute disponibilité et l'intégration réelle avec Amazon S3 et Redis.
+
+\subsection{ALB, Auto Scaling Group et Déploiement 1-Clic}
+Le module \texttt{calcul} déploie l'Application Load Balancer écoutant sur le port 80, un Target Group surveillant \texttt{/health} sur le port 8080, et un Auto Scaling Group (\texttt{min\_size = 2}, \texttt{desired\_capacity = 2}, \texttt{max\_size = 4}) réparti sur deux AZs. Le packaging (\texttt{app/cinetrekker.tar.gz}) embarque les dépendances Node.js (\texttt{pg}, \texttt{redis}, \texttt{@redis}) et le script \texttt{publish\_version.ps1} permet des mises à jour sans coupure via \textit{Instance Refresh} (\texttt{MinHealthyPercentage = 50\%}). Les lanceurs \texttt{LANCER\_DEPLOY\_AWS.bat} et \texttt{LANCER\_DESTROY\_AWS.bat} automatisent la reconstruction complète et l'arrêt de la facturation.
+
+\subsection{Usage réel d'Amazon S3 et Accélération par Redis}
+Lorsqu'un utilisateur téléverse une photo de profil, le serveur Node.js écrit l'image binaire réelle (PNG/JPG) dans S3 sous le préfixe \texttt{user\_data/profile\_pictures/} et alimente simultanément un cache **Redis** local installé directement sur chaque instance EC2 (\texttt{REDIS\_URL=redis://127.0.0.1:6379}). Les lectures suivantes sur \texttt{GET /api/user/avatar} appliquent le patron \textit{Cache-Aside} (clé \texttt{avatar:<userId>}, TTL 24\,h) : en cas de succès (\texttt{X-Avatar-Cache: HIT-REDIS}), la réponse est servie immédiatement sans solliciter S3.
+
+\section{Sprint 4 : Livrable L5 (Données) et Livrable L6 (Supervision \& Sécurité)}
+Le Sprint 4 (18 SP) finalise les exigences critiques L5 et L6.
+
+\subsection{Livrable L5 : RDS PostgreSQL Privé, Sauvegardes et Restauration}
+Le module \texttt{base-de-donnees} provisionne une instance \texttt{aws\_db\_instance.postgres} (PostgreSQL version \texttt{15}, classe \texttt{db.t3.micro}, \texttt{multi\_az = true}, chiffrement \texttt{storage\_encrypted = true}, \texttt{publicly\_accessible = false}) dans le groupe de sous-réseaux privés \texttt{db\_1}/\texttt{db\_2}. Les sauvegardes automatisées sont activées (\texttt{backup\_retention\_period = 1}, fenêtre \texttt{03:00-04:00}).
+
+L'application \texttt{server.js} persiste directement les comptes, profils et listes dans trois tables PostgreSQL (\texttt{users}, \texttt{profiles}, \texttt{user\_lists}) via le pilote \texttt{pg}. La démonstration L5 de restauration depuis snapshot est automatisée par \texttt{LANCER\_DEMO\_SNAPSHOT\_RDS.bat} (\texttt{scripts/demo\_rds\_backup\_restore.ps1}), qui crée un snapshot manuel, restaure une nouvelle instance RDS isolée dans le même sous-réseau privé et propose son nettoyage immédiat pour préserver le budget.
+
+\subsection{Livrable L6 : Journalisation Centralisée CloudWatch Logs}
+L'agent officiel \texttt{amazon-cloudwatch-agent} est installé par le \texttt{user\_data} du Launch Template avec vidage rapide (\texttt{force\_flush\_interval = 5s}) vers deux groupes CloudWatch Logs (\texttt{retention\_in\_days = 1}) :
+\begin{itemize}[leftmargin=1.5cm]
+  \item \textbf{Journaux Applicatifs} (\texttt{/aws/ec2/cinetrekker-dev-app}) : collecte \texttt{/var/log/cinetrekker/app.log} (démarrage Node.js, connexions RDS, requêtes HTTP, avatars S3/Redis et \texttt{/health}).
+  \item \textbf{Journaux Système} (\texttt{/aws/ec2/cinetrekker-dev-system}) : collecte \texttt{/var/log/messages} (\texttt{rsyslog}), \texttt{/var/log/user-data.log} et \texttt{/var/log/dnf.log}.
+\end{itemize}
+
+\subsection{Livrable L6 : Alarmes CloudWatch Déclenchables en Direct}
+Trois alarmes métriques avec période d'évaluation de 60 secondes sont configurées dans \texttt{infra/modules/supervision/main.tf} et pilotables via \texttt{LANCER\_DEMO\_L6.bat} (\texttt{scripts/demo\_l6\_live.py}) :
+\begin{enumerate}[leftmargin=1.5cm]
+  \item \texttt{cinetrekker-dev-alarm-unhealthy-hosts} (\texttt{UnHealthyHostCount >= 1}) : déclenchée en moins de 60\,s en altérant temporairement le chemin de santé de l'ALB via \texttt{chaos\_inject.py}, puis réparée par \texttt{chaos\_repair.py}.
+  \item \texttt{cinetrekker-dev-alarm-high-cpu} (\texttt{CPUUtilization > 20\%}) : déclenchée en direct via le test de charge (\texttt{test\_de\_charge.bat}), activant la politique \texttt{scale-out} (+1 instance EC2).
+  \item \texttt{cinetrekker-dev-alarm-high-traffic} (\texttt{RequestCount > 250/min}) : déclenchée simultanément lors du tir de charge HTTP sur l'ALB.
+\end{enumerate}
+
+\subsection{Livrable L6 : Durcissement des Groupes de Sécurité}
+Toutes les règles sortantes superflues ont été supprimées (\texttt{Egress TCP 80 -> 0.0.0.0/0} et \texttt{Egress DNS 53 -> 0.0.0.0/0}). Le Tableau~\ref{tab:matrice-sg} présente la matrice complète des règles conservées et leur justification.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Matrice de justification des Security Groups durcis (L6)}
+  \label{tab:matrice-sg}
+  \begin{tabularx}{\textwidth}{lcclX}
+    \toprule
+    \textbf{SG} & \textbf{Sens} & \textbf{Port} & \textbf{Source / Dest.} & \textbf{Justification} \\
+    \midrule
+    \texttt{alb-sg} & Ingress & TCP 80 & \texttt{0.0.0.0/0} & Point d'entrée web HTTP public unique. \\
+    \texttt{alb-sg} & Egress & TCP 8080 & \texttt{app-sg} & Routage exclusif vers les instances Node.js. \\
+    \texttt{app-sg} & Ingress & TCP 8080 & \texttt{alb-sg} & Trafic issu uniquement de l'ALB (zéro SSH 22). \\
+    \texttt{app-sg} & Egress & TCP 5432 & \texttt{rds-sg} & Connexions SQL TLS vers RDS uniquement. \\
+    \texttt{app-sg} & Egress & TCP 443 & \texttt{0.0.0.0/0} & HTTPS vers S3 Endpoint, CloudWatch, SSM, TMDB et dépôts \texttt{dnf}. \\
+    \texttt{app-sg} & Egress & UDP/TCP 53 & \texttt{10.0.0.2/32}, \texttt{169.254.169.253/32} & Résolution DNS interne VPC uniquement (anti-tunneling). \\
+    \texttt{app-sg} & Egress & TCP 80 & \texttt{169.254.169.254/32} & Accès lien-local strict à IMDSv2 (jetons IAM). \\
+    \texttt{rds-sg} & Ingress & TCP 5432 & \texttt{app-sg} & Pool PostgreSQL des serveurs applicatifs uniquement. \\
+    \texttt{rds-sg} & Egress & \textit{Aucune} & \textit{Aucune} & Zéro flux sortant autorisé depuis la base de données. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Livrable L6 : Gestion des Secrets et Audit Git}
+Dans le cadre Free Tier d'AWS Academy, Terraform génère un mot de passe aléatoire de 16 caractères (\texttt{random\_password.db\_password}), le stocke dans S3 (\texttt{secrets/db\_password.txt}) avec chiffrement \texttt{AES256} (SSE-S3) et blocage d'accès public total. Les instances EC2 le récupèrent dynamiquement au démarrage via le profil IAM \texttt{LabInstanceProfile} (sans aucune clé statique ni secret en clair dans le \texttt{user\_data}) et l'écrivent dans \texttt{/etc/cinetrekker/app.env} (\texttt{chmod 600}). Le fichier \texttt{.gitignore} exclut strictement \texttt{*.env}, \texttt{*credentials*}, \texttt{*secret*}, \texttt{*.pem} et \texttt{*.tfstate*}, et l'audit de l'historique Git confirme l'absence totale de secrets [5].
+
+\section{Tests globaux et évaluation}
+La validation de bout en bout s'appuie sur trois campagnes de vérification automatisées :
+\begin{itemize}[leftmargin=1.5cm]
+  \item \textbf{Tests de performance et Auto Scaling} : \texttt{test\_de\_charge.bat} (\texttt{scripts/load\_test.py}) simule 60 utilisateurs simultanés pendant 75 secondes sur \texttt{/api/stress}, saturant le CPU des \texttt{t3.micro} et déclenchant l'ajout automatique d'une troisième instance EC2.
+  \item \textbf{Audit de conformité et sécurité} : \texttt{scripts/compliance\_audit.py} vérifie par Boto3 l'état des Security Groups, le chiffrement EBS/S3/RDS, l'isolation privée de RDS, les groupes CloudWatch Logs et les alarmes.
+  \item \textbf{Tests de résilience (Chaos Engineering)} : \texttt{chaos\_inject.py} et \texttt{chaos\_repair.py} valident la détection et la remédiation d'incidents (perte d'une instance ASG, défaillance \texttt{/health}).
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Matrice de validation des exigences}
+  \label{tab:matrice-validation}
+  \begin{tabularx}{\textwidth}{lllXc}
+    \toprule
+    \textbf{Exigence} & \textbf{US} & \textbf{Mécanisme de test} & \textbf{Résultat obtenu} & \textbf{Statut} \\
+    \midrule
+    BF-1..BF-4 & US-01..04 & Démo live navigateur & Catalogue TMDB, fiches, auth et listes SQL RDS & Validé \\
+    BF-5..BF-6 & US-05..06 & Upload profil + S3 + Redis & Avatar PNG S3 + header \texttt{HIT-REDIS} & Validé \\
+    BNF-1..2 & US-08, 11 & \texttt{test\_de\_charge.bat} & \texttt{/health} HTTP 200, scale-out ASG à 3 EC2 & Validé \\
+    BNF-3 (L5) & US-09, 10 & \texttt{demo\_rds\_backup\_restore.ps1} & RDS privé, backup 1\,j, restore snapshot & Validé \\
+    BNF-3 (L6) & US-11, 12 & \texttt{demo\_l6\_live.py}, \texttt{compliance\_audit.py} & Logs CW, 3 alarmes, SG/NACL durcis, 0 secret Git & Validé \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Bilan de la Release 2}
+Les 7 User Stories de la Release 2 (39/39 SP) sont achevées, portant le projet à 70/70 Story Points livrés (100\,\%) sur l'ensemble des quatre sprints.
+
+% ==============================================================================
+% CONCLUSION GÉNÉRALE
+% ==============================================================================
+\chapter*{Conclusion générale}
+\addcontentsline{toc}{chapter}{Conclusion générale}
+\markboth{CONCLUSION GÉNÉRALE}{CONCLUSION GÉNÉRALE}
+
+Ce projet avait pour objectif de concevoir, automatiser et sécuriser une infrastructure AWS 3-tiers complète pour l'application CineTrekker dans le respect des contraintes d'AWS Academy. Au terme des quatre sprints Scrum, l'intégralité des 12 User Stories (70 Story Points) et des six livrables académiques (L1 à L6) a été réalisée et validée : architecture VPC Multi-AZ segmentée, haute disponibilité ALB/ASG, persistance RDS PostgreSQL privée avec restauration par snapshot, stockage S3 chiffré accéléré par Redis, supervision CloudWatch Logs avec 3 alarmes déclenchables en direct, durcissement des Security Groups et des Network ACLs, et gestion chiffrée des secrets sans fuite Git.
+
+Sur le plan technique et personnel, ce projet a permis à l'équipe de maîtriser l'Infrastructure as Code sous Terraform, le diagnostic réseau multi-couches, l'observabilité cloud sans accès SSH et l'automatisation par scripts PowerShell et Python (Boto3).
+
+Il convient néanmoins de souligner trois limites objectives liées au cadre académique : (1) l'exposition HTTP sur le port 80 de l'ALB sans terminaison HTTPS/TLS faute de nom de domaine personnalisé et de certificat ACM ; (2) l'utilisation d'instances Redis locales par nœud EC2 plutôt qu'un cluster Amazon ElastiCache managé (hors Free Tier) ; et (3) le coût horaire de la NAT Gateway managée (~0,045 USD/h), compensé par une discipline stricte de destruction systématique en fin de séance.
+
+En perspective d'évolution vers un environnement de production réel, l'infrastructure pourra intégrer un nom de domaine Route 53 associé à un certificat TLS ACM sur l'ALB, un cluster ElastiCache Redis partagé, ainsi qu'un pipeline CI/CD GitHub Actions exécutant automatiquement \texttt{terraform plan/apply} et l'audit de sécurité.
+
+% ==============================================================================
+% WEBOGRAPHIE (Style IEEE)
+% ==============================================================================
+\chapter*{Webographie}
+\addcontentsline{toc}{chapter}{Webographie}
+\markboth{WEBOGRAPHIE}{WEBOGRAPHIE}
+
+\begin{enumerate}[label={[\arabic*]},leftmargin=1.2cm]
+  \item Amazon Web Services, « AWS Well-Architected Framework — Operational Excellence, Security \& Reliability Pillars », AWS Documentation. [En ligne]. Disponible : \url{https://docs.aws.amazon.com/wellarchitected/} (consulté en déc. 2026).
+  \item HashiCorp, « Terraform AWS Provider Documentation », Terraform Registry. [En ligne]. Disponible : \url{https://registry.terraform.io/providers/hashicorp/aws/latest/docs} (consulté en déc. 2026).
+  \item Amazon Web Services, « Amazon VPC — Network ACLs and Security Groups », AWS Documentation. [En ligne]. Disponible : \url{https://docs.aws.amazon.com/vpc/latest/userguide/} (consulté en déc. 2026).
+  \item Amazon Web Services, « Amazon RDS for PostgreSQL — Backup, Restore and Multi-AZ Deployments », AWS Documentation. [En ligne]. Disponible : \url{https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/} (consulté en déc. 2026).
+  \item Amazon Web Services, « Amazon CloudWatch Logs and Metric Alarms User Guide », AWS Documentation. [En ligne]. Disponible : \url{https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/} (consulté en déc. 2026).
+  \item Amazon Web Services, « Amazon S3 Server-Side Encryption (SSE-S3) \& Gateway Endpoints », AWS Documentation. [En ligne]. Disponible : \url{https://docs.aws.amazon.com/AmazonS3/latest/userguide/} (consulté en déc. 2026).
+  \item Redis Ltd., « Redis Cache-Aside Pattern and Node-Redis Client Documentation ». [En ligne]. Disponible : \url{https://redis.io/docs/} (consulté en déc. 2026).
+  \item The Movie Database (TMDB), « TMDB API v3 Developer Documentation ». [En ligne]. Disponible : \url{https://developer.themoviedb.org/docs} (consulté en déc. 2026).
+\end{enumerate}
+
+% ==============================================================================
+% ANNEXES
+% ==============================================================================
+\appendix
+\chapter*{Annexes}
+\addcontentsline{toc}{chapter}{Annexes}
+\markboth{ANNEXES}{ANNEXES}
+
+\section*{Annexe A : Commandes d'exploitation et de démonstration 1-clic}
+Le Tableau~\ref{tab:annexe-scripts} récapitule les lanceurs et scripts automatisés disponibles à la racine et dans le dossier \texttt{scripts/} du dépôt.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Récapitulatif des scripts d'exploitation et de démonstration}
+  \label{tab:annexe-scripts}
+  \begin{tabularx}{\textwidth}{lX}
+    \toprule
+    \textbf{Script / Lanceur} & \textbf{Rôle} \\
+    \midrule
+    \texttt{LANCER\_DEPLOY\_AWS.bat} & Vérifie les identifiants AWS et exécute \texttt{deploy.ps1} (reconstruction complète). \\
+    \texttt{LANCER\_DESTROY\_AWS.bat} & Exécute \texttt{destroy.ps1} pour supprimer toutes les ressources facturées. \\
+    \texttt{LANCER\_DEMO\_SNAPSHOT\_RDS.bat} & Démonstration L5 : snapshot manuel RDS et restauration en sous-réseau privé. \\
+    \texttt{LANCER\_DEMO\_L6.bat} & Menu interactif L6 : CloudWatch Logs, alarmes en direct, audit SG et secrets Git. \\
+    \texttt{test\_de\_charge.bat} & Test de charge HTTP sur l'ALB déclenchant les alarmes CPU/Trafic et l'ASG. \\
+    \texttt{scripts/compliance\_audit.py} & Audit automatisé de conformité sécurité et observabilité L1--L6 via Boto3. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\end{document}

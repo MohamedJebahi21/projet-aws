@@ -127,7 +127,6 @@ export default function Notifications() {
       <SEO
         title="Notifications - CineTrekker"
         description="Your CineTrekker notifications"
-        canonical="https://cinetrekker.vercel.app/notifications"
       />
       <div className="page-container mx-auto max-w-5xl pt-20 pb-28 md:pb-0">
         <div className="mb-8 overflow-hidden rounded-[2rem] border border-border/70 bg-gradient-to-br from-card via-card/95 to-primary/[0.03] p-5 shadow-[0_20px_70px_hsl(var(--background)/0.35)] backdrop-blur-xl ring-1 ring-white/5 md:p-7">

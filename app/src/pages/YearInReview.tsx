@@ -282,7 +282,6 @@ export default function YearInReview() {
           "Your {{year}} watching statistics and highlights",
           { year: currentYear },
         )}
-        canonical="https://cinetrekker.vercel.app/year-in-review"
       />
 
       <div className="ct-page-shell min-h-screen px-4 pb-24 pt-20 sm:pb-10">

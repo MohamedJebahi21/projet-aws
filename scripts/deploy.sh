@@ -19,7 +19,7 @@ if [ ! -f "$APP_DIR/cinetrekker.tar.gz" ] || [ "$APP_DIR/server.js" -nt "$APP_DI
     echo -e "\n[1/4] Compilation du package CineTrekker (SPA + Node.js + Driver RDS pg)..."
     (
       cd "$APP_DIR"
-      if [ ! -d "node_modules/pg" ]; then npm install; fi
+      if [ ! -d "node_modules/pg" ] || [ ! -d "node_modules/redis" ]; then npm install; fi
       npx vite build
       EXTRA_ENV=""
       if [ -f ".env" ]; then EXTRA_ENV=".env"; fi
@@ -28,7 +28,8 @@ if [ ! -f "$APP_DIR/cinetrekker.tar.gz" ] || [ "$APP_DIR/server.js" -nt "$APP_DI
         node_modules/pg-pool node_modules/pg-protocol node_modules/pg-types \
         node_modules/pgpass node_modules/postgres-array node_modules/postgres-bytea \
         node_modules/postgres-date node_modules/postgres-interval \
-        node_modules/split2 node_modules/xtend
+        node_modules/split2 node_modules/xtend \
+        node_modules/redis node_modules/@redis
     )
 else
     echo -e "\n[1/4] Archive CineTrekker présente."
@@ -58,6 +59,7 @@ SECONDS=$((DURATION % 60))
 
 APP_URL=$(terraform output -raw application_url 2>/dev/null || echo "N/A")
 HEALTH_URL=$(terraform output -raw healthcheck_url 2>/dev/null || echo "N/A")
+SNS_ARN=$(terraform output -raw sns_alerts_topic_arn 2>/dev/null || echo "N/A")
 
 echo "=========================================================="
 echo "   DÉPLOIEMENT TERMINÉ AVEC SUCCÈS !"
@@ -65,6 +67,8 @@ echo "=========================================================="
 echo "Temps mesuré       : ${MINUTES}m ${SECONDS}s"
 echo "URL Application    : $APP_URL"
 echo "Contrôle de santé  : $HEALTH_URL"
+echo "Topic SNS Alertes  : $SNS_ARN"
+echo "[IMPORTANT SNS] Cliquez sur 'Confirm subscription' dans le mail AWS reçu pour activer les alertes ALARM & OK !"
 
 # Journalisation
 JOURNAL="$SCRIPT_DIR/../docs/journal-destructions.md"

@@ -67,11 +67,7 @@ export const UserListsContext = createContext<UserListsContextType | undefined>(
   undefined,
 );
 
-const AuthenticatedUserListsProvider = lazy(() =>
-  import("./AuthenticatedUserListsProvider").then((mod) => ({
-    default: mod.AuthenticatedUserListsProvider,
-  })),
-);
+import { AuthenticatedUserListsProvider } from "./AuthenticatedUserListsProvider";
 
 export function useUserLists(): UserListsContextType {
   const context = useContext(UserListsContext);
@@ -332,9 +328,5 @@ export function UserListsProvider({ children }: { children: React.ReactNode }) {
     return <GuestUserListsProvider>{children}</GuestUserListsProvider>;
   }
 
-  return (
-    <Suspense fallback={<AuthenticatedUserListsFallback>{children}</AuthenticatedUserListsFallback>}>
-      <AuthenticatedUserListsProvider>{children}</AuthenticatedUserListsProvider>
-    </Suspense>
-  );
+  return <AuthenticatedUserListsProvider>{children}</AuthenticatedUserListsProvider>;
 }

@@ -223,7 +223,7 @@ export default function ActorMatchesSection({
         language,
       };
 
-      // 2. Try Primary Cache (Supabase)
+      // 2. Try Primary Cache (AWS Profile Service)
       if (user?.id) {
         try {
           const profile = await profileService.getProfile(user.id);
@@ -251,13 +251,13 @@ export default function ActorMatchesSection({
               profile.actor_matches.length >= MIN_ACTOR_MATCHES;
 
             if (isContextSame && isFresh && hasEnoughMatches) {
-              logger.debug("ActorMatches: Loaded from Supabase cache");
+              logger.debug("ActorMatches: Loaded from AWS profile cache");
               return profile.actor_matches as PersonDetails[];
             }
           }
         } catch (err) {
           console.warn(
-            "ActorMatches: Supabase cache lookup failed (column likely missing)",
+            "ActorMatches: Profile cache lookup failed",
             err,
           );
         }

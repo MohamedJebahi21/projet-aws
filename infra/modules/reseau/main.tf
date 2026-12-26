@@ -195,3 +195,226 @@ resource "aws_vpc_endpoint" "s3" {
     Name = "${var.prefix}-s3-gateway-endpoint"
   })
 }
+
+# ========================================================
+# 11. Network ACLs (NACL) - Defense en Profondeur Stateless (L6)
+# ========================================================
+
+# A. NACL Sous-reseaux Publics (ALB & NAT Gateway)
+resource "aws_network_acl" "public" {
+  vpc_id     = aws_vpc.main.id
+  subnet_ids = [aws_subnet.public_1.id, aws_subnet.public_2.id]
+
+  ingress {
+    rule_no    = 100
+    protocol   = "tcp"
+    action     = "allow"
+    cidr_block = "0.0.0.0/0"
+    from_port  = 80
+    to_port    = 80
+  }
+
+  ingress {
+    rule_no    = 110
+    protocol   = "tcp"
+    action     = "allow"
+    cidr_block = "0.0.0.0/0"
+    from_port  = 443
+    to_port    = 443
+  }
+
+  ingress {
+    rule_no    = 120
+    protocol   = "tcp"
+    action     = "allow"
+    cidr_block = "0.0.0.0/0"
+    from_port  = 1024
+    to_port    = 65535
+  }
+
+  ingress {
+    rule_no    = 130
+    protocol   = "-1"
+    action     = "allow"
+    cidr_block = var.vpc_cidr
+    from_port  = 0
+    to_port    = 0
+  }
+
+  egress {
+    rule_no    = 100
+    protocol   = "tcp"
+    action     = "allow"
+    cidr_block = "0.0.0.0/0"
+    from_port  = 443
+    to_port    = 443
+  }
+
+  egress {
+    rule_no    = 110
+    protocol   = "tcp"
+    action     = "allow"
+    cidr_block = "0.0.0.0/0"
+    from_port  = 80
+    to_port    = 80
+  }
+
+  egress {
+    rule_no    = 120
+    protocol   = "tcp"
+    action     = "allow"
+    cidr_block = "0.0.0.0/0"
+    from_port  = 1024
+    to_port    = 65535
+  }
+
+  egress {
+    rule_no    = 130
+    protocol   = "-1"
+    action     = "allow"
+    cidr_block = var.vpc_cidr
+    from_port  = 0
+    to_port    = 0
+  }
+
+  tags = merge(var.tags, {
+    Name = "${var.prefix}-public-nacl"
+  })
+}
+
+# B. NACL Sous-reseaux Prives Applicatifs (Instances EC2)
+resource "aws_network_acl" "private_app" {
+  vpc_id     = aws_vpc.main.id
+  subnet_ids = [aws_subnet.private_1.id, aws_subnet.private_2.id]
+
+  ingress {
+    rule_no    = 100
+    protocol   = "tcp"
+    action     = "allow"
+    cidr_block = var.vpc_cidr
+    from_port  = 8080
+    to_port    = 8080
+  }
+
+  ingress {
+    rule_no    = 110
+    protocol   = "tcp"
+    action     = "allow"
+    cidr_block = "0.0.0.0/0"
+    from_port  = 1024
+    to_port    = 65535
+  }
+
+  egress {
+    rule_no    = 100
+    protocol   = "-1"
+    action     = "allow"
+    cidr_block = var.vpc_cidr
+    from_port  = 0
+    to_port    = 0
+  }
+
+  egress {
+    rule_no    = 110
+    protocol   = "tcp"
+    action     = "allow"
+    cidr_block = "0.0.0.0/0"
+    from_port  = 443
+    to_port    = 443
+  }
+
+  egress {
+    rule_no    = 120
+    protocol   = "tcp"
+    action     = "allow"
+    cidr_block = "0.0.0.0/0"
+    from_port  = 1024
+    to_port    = 65535
+  }
+
+  tags = merge(var.tags, {
+    Name = "${var.prefix}-private-app-nacl"
+  })
+}
+
+# C. NACL Sous-reseaux Prives Base de Donnees (RDS PostgreSQL - Zero 0.0.0.0/0)
+resource "aws_network_acl" "private_db" {
+  vpc_id     = aws_vpc.main.id
+  subnet_ids = [aws_subnet.db_1.id, aws_subnet.db_2.id]
+
+  ingress {
+    rule_no    = 100
+    protocol   = "tcp"
+    action     = "allow"
+    cidr_block = var.private_subnet_1_cidr
+    from_port  = 5432
+    to_port    = 5432
+  }
+
+  ingress {
+    rule_no    = 110
+    protocol   = "tcp"
+    action     = "allow"
+    cidr_block = var.private_subnet_2_cidr
+    from_port  = 5432
+    to_port    = 5432
+  }
+
+  ingress {
+    rule_no    = 120
+    protocol   = "-1"
+    action     = "allow"
+    cidr_block = var.db_subnet_1_cidr
+    from_port  = 0
+    to_port    = 0
+  }
+
+  ingress {
+    rule_no    = 130
+    protocol   = "-1"
+    action     = "allow"
+    cidr_block = var.db_subnet_2_cidr
+    from_port  = 0
+    to_port    = 0
+  }
+
+  egress {
+    rule_no    = 100
+    protocol   = "tcp"
+    action     = "allow"
+    cidr_block = var.private_subnet_1_cidr
+    from_port  = 1024
+    to_port    = 65535
+  }
+
+  egress {
+    rule_no    = 110
+    protocol   = "tcp"
+    action     = "allow"
+    cidr_block = var.private_subnet_2_cidr
+    from_port  = 1024
+    to_port    = 65535
+  }
+
+  egress {
+    rule_no    = 120
+    protocol   = "-1"
+    action     = "allow"
+    cidr_block = var.db_subnet_1_cidr
+    from_port  = 0
+    to_port    = 0
+  }
+
+  egress {
+    rule_no    = 130
+    protocol   = "-1"
+    action     = "allow"
+    cidr_block = var.db_subnet_2_cidr
+    from_port  = 0
+    to_port    = 0
+  }
+
+  tags = merge(var.tags, {
+    Name = "${var.prefix}-private-db-nacl"
+  })
+}

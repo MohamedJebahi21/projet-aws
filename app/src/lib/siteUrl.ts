@@ -1,4 +1,8 @@
-const DEFAULT_SITE_URL = 'https://cinetrekker.vercel.app';
+// AWS Deployment - Site URL configuration
+// Dynamically resolves to current origin (ALB / EC2 / localhost) or custom AWS domain
+const DEFAULT_SITE_URL = typeof window !== 'undefined' && window.location?.origin
+  ? window.location.origin
+  : 'http://localhost:8080';
 
 function normalizeSiteUrl(value?: string) {
   if (!value) return DEFAULT_SITE_URL;

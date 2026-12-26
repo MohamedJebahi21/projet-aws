@@ -38,8 +38,8 @@ function buildCandidates(
     candidates.set(`${item.mediaType}-${item.mediaId}`, {
       id: item.mediaId,
       mediaType: item.mediaType,
-      title: item.title,
-      posterPath: item.posterPath,
+      title: item.title ?? "",
+      posterPath: item.posterPath ?? null,
       source: "following",
     });
   });

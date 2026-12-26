@@ -41,7 +41,6 @@ import { useAuth } from "@/contexts/AuthContext";
 import { profileService, type UserProfile } from "@/services/profile";
 import { validateDisplayName, sanitizeBio } from "@/lib/validation";
 import { profileUpdateRateLimiter } from "@/lib/reviewRateLimiter";
-import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -404,7 +403,7 @@ export default function Profile() {
     );
   }, [profilePhoto, dateOfBirth, displayName, bio, favoriteGenres, isPublic]);
 
-  // Load profile from Supabase (with localStorage fallback)
+  // Load profile (with localStorage fallback)
   useEffect(() => {
     let subscription: { unsubscribe: () => Promise<unknown> | void } | null =
       null;
@@ -431,9 +430,8 @@ export default function Profile() {
           if (!isMounted) return;
 
           if (profile) {
-            const localSavedAvatar = localStorage.getItem(`cinetrekker_avatar_${user?.id || "default"}`);
             setProfilePhoto(
-              profile.avatar_url || profile.profile_photo || localSavedAvatar || null,
+              profile.avatar_url || profile.profile_photo || null,
             );
             setDateOfBirth(profile.date_of_birth || "");
             setDisplayName(profile.display_name || "");
@@ -451,11 +449,7 @@ export default function Profile() {
               JSON.stringify(normalizedFavorites),
             );
           } else {
-            // Fallback to localStorage if not in Supabase yet
-            const localSavedAvatar = localStorage.getItem(`cinetrekker_avatar_${user?.id || "default"}`);
-            if (localSavedAvatar) {
-              setProfilePhoto(localSavedAvatar);
-            }
+            // Fallback to localStorage if not loaded yet
             const stored = localStorage.getItem(profileKey);
             if (stored) {
               const parsed = JSON.parse(stored) as {
@@ -652,10 +646,9 @@ export default function Profile() {
         favoriteGenres,
       });
 
-      // Save to RDS PostgreSQL + S3 (or Supabase if configured)
-      let nextAvatarUrl = profilePhoto;
+      // Save profile if user is authenticated
       if (user?.id) {
-        const savedProfile = await profileService.saveProfile(user.id, {
+        await profileService.saveProfile(user.id, {
           display_name: validatedDisplayName || null,
           bio: sanitizedBio || null,
           date_of_birth: dateOfBirth || null,
@@ -665,44 +658,24 @@ export default function Profile() {
           is_public: isPublic,
           show_age: false,
         });
-        if (savedProfile?.avatar_url) {
-          nextAvatarUrl = savedProfile.avatar_url;
-          setProfilePhoto(nextAvatarUrl);
-        }
-      } else {
-        // Guest fallback sync to backend
-        fetch('/api/user/profile?userId=default', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            userId: 'default',
-            displayName: validatedDisplayName,
-            bio: sanitizedBio,
-            dateOfBirth,
-            avatarUrl: profilePhoto,
-            favoriteGenres,
-            isPublic,
-            updatedAt: new Date().toISOString(),
-          }),
-        }).catch(() => {});
-      }
-
-      if (nextAvatarUrl) {
-        if (user?.id) localStorage.setItem(`cinetrekker_avatar_${user.id}`, nextAvatarUrl);
-        localStorage.setItem("cinetrekker_avatar_default", nextAvatarUrl);
       }
 
       setHasUnsavedChanges(false);
 
       // Update initial state to current state
       initialStateRef.current = {
-        profilePhoto: nextAvatarUrl || "",
+        profilePhoto: profilePhoto || "",
         dateOfBirth: dateOfBirth || "",
         displayName: validatedDisplayName || "",
         bio: sanitizedBio || "",
         favoriteGenres: [...favoriteGenres],
         isPublic,
       };
+
+      if (profilePhoto) {
+        if (user?.id) localStorage.setItem(`cinetrekker_avatar_${user.id}`, profilePhoto);
+        localStorage.setItem("cinetrekker_avatar_default", profilePhoto);
+      }
 
       // Dispatch custom event to notify other components
       window.dispatchEvent(new CustomEvent("profileUpdated"));
@@ -791,48 +764,29 @@ export default function Profile() {
 
       try {
         const reader = new FileReader();
-        reader.onload = () => {
-          const dataUrl = reader.result as string;
-          setProfilePhoto(dataUrl);
-          setHasUnsavedChanges(true);
-          setIsEditMode(true);
-          localStorage.setItem(`cinetrekker_avatar_${user?.id || "default"}`, dataUrl);
-          localStorage.setItem("cinetrekker_avatar_local", dataUrl);
-          window.dispatchEvent(new CustomEvent("profileUpdated"));
-
-          toast({
-            title: t("profile.photoUploaded", "Photo uploaded"),
-            description: t(
-              "profile.clickSaveChangesToFinalize",
-              "Click 'Save Changes' to finalize your profile.",
-            ),
-          });
-
-          // Immediately persist avatar image to Amazon S3 & reference in RDS PostgreSQL
-          if (user?.id) {
-            void profileService
-              .saveProfile(user.id, {
-                avatar_url: dataUrl,
-                display_name: displayName || null,
-                bio: bio || null,
-              })
-              .catch(() => {});
+        reader.onload = (e) => {
+          const dataUrl = e.target?.result as string;
+          if (dataUrl) {
+            setProfilePhoto(dataUrl);
+            if (user?.id) localStorage.setItem(`cinetrekker_avatar_${user.id}`, dataUrl);
+            localStorage.setItem("cinetrekker_avatar_default", dataUrl);
+            window.dispatchEvent(new CustomEvent("profileUpdated"));
+            setHasUnsavedChanges(true);
+            toast({
+              title: t("profile.photoUploaded", "Photo uploaded"),
+              description: t(
+                "profile.clickSaveChangesToFinalize",
+                "Click 'Save Changes' to finalize your profile.",
+              ),
+            });
           }
         };
         reader.readAsDataURL(file);
       } catch (error) {
-        console.error("Avatar upload error:", error);
-        toast({
-          title: t("profile.uploadFailed", "Upload failed"),
-          description: t(
-            "profile.couldNotUploadPhoto",
-            "Could not upload photo. Please try again.",
-          ),
-          variant: "destructive",
-        });
+        console.warn("Avatar upload failed:", error);
       }
     },
-    [bio, displayName, t, toast, user?.id],
+    [t, toast, user?.id],
   );
 
   const handlePhotoChange = async (
@@ -1962,7 +1916,6 @@ export default function Profile() {
       <SEO
         title={t("profile.seoTitle", "My Profile - CineTrekker")}
         description={t("profile.seoDescription", "View your watching statistics and preferences")}
-        canonical="https://cinetrekker.vercel.app/profile"
       />
       <motion.div
         className="profile-page page-container ct-page-shell relative mx-auto max-w-6xl overflow-x-hidden px-4 sm:px-6 lg:px-8 pb-24 pt-20 md:pb-12"

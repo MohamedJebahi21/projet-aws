@@ -1,7 +1,6 @@
 import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from '@/hooks/use-toast';
 import { validateShowName, validateEpisodeName } from '@/lib/validation';
@@ -21,45 +20,14 @@ function watchedEpisodesQueryKey(userId: string | undefined) {
 const CW_CARD_ENRICH_QUERY_KEY = ['cw-card-enrich'] as const;
 const WATCHED_EPISODES_PAGE_SIZE = 500;
 
-/**
- * Supabase/PostgREST caps an unpaginated response at 1,000 rows. Episode
- * histories can exceed that threshold, so Continue Watching must page through
- * every row before deriving counts, completion, or the next episode.
- */
 async function fetchAllWatchedEpisodes(userId: string): Promise<WatchedEpisode[]> {
-  const rows: WatchedEpisode[] = [];
-  let offset = 0;
-
-  while (true) {
-    const { data, error } = await supabase
-      .from('watched_episodes')
-      .select('*')
-      .eq('user_id', userId)
-      .order('watched_at', { ascending: false })
-      .order('show_id', { ascending: true })
-      .order('season_number', { ascending: true })
-      .order('episode_number', { ascending: true })
-      .range(offset, offset + WATCHED_EPISODES_PAGE_SIZE - 1);
-
-    if (error) throw error;
-
-    const page = (data ?? []) as WatchedEpisode[];
-    rows.push(...page);
-    if (page.length < WATCHED_EPISODES_PAGE_SIZE) break;
-    offset += WATCHED_EPISODES_PAGE_SIZE;
+  try {
+    const raw = localStorage.getItem(`cinetrekker_watched_episodes_${userId}`);
+    if (!raw) return [];
+    return JSON.parse(raw) as WatchedEpisode[];
+  } catch {
+    return [];
   }
-
-  // A concurrent mark can move a row between pages. Preserve the canonical
-  // per-user episode identity even in that narrow race rather than counting it
-  // twice and corrupting the derived progress percentage.
-  return Array.from(
-    new Map(
-      rows.map((episode) => [
-        `${episode.show_id}-${episode.season_number}-${episode.episode_number}`,
-        episode,
-      ]),
-    ).values(),
-  );
 }
 
 /** Invalidate derived progress views without touching the episode cache. */
@@ -169,14 +137,12 @@ export function useFollowedShows() {
     queryKey: ['followed-shows', user?.id],
     queryFn: async () => {
       if (!user) return [];
-      const { data, error } = await supabase
-        .from('followed_shows')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('followed_at', { ascending: false });
-      
-      if (error) throw error;
-      return data as FollowedShow[];
+      try {
+        const raw = localStorage.getItem(`cinetrekker_followed_shows_${user.id}`);
+        return raw ? (JSON.parse(raw) as FollowedShow[]) : [];
+      } catch {
+        return [];
+      }
     },
     enabled: !!user,
   });
@@ -184,20 +150,21 @@ export function useFollowedShows() {
   const followShowMutation = useMutation({
     mutationFn: async ({ showId, showName, posterPath }: { showId: number; showName: string; posterPath: string | null }) => {
       if (!user) throw new Error('Not authenticated');
-      
-      // Validate show name
       const validatedShowName = validateShowName(showName);
-      
-      const { error } = await supabase
-        .from('followed_shows')
-        .upsert({
-          user_id: user.id,
-          show_id: showId,
-          show_name: validatedShowName,
-          poster_path: posterPath,
-        }, { onConflict: 'user_id,show_id' });
-      
-      if (error) throw error;
+      const key = `cinetrekker_followed_shows_${user.id}`;
+      const list: FollowedShow[] = JSON.parse(localStorage.getItem(key) || '[]');
+      const filtered = list.filter(s => s.show_id !== showId);
+      filtered.unshift({
+        id: `fs-${showId}`,
+        user_id: user.id,
+        show_id: showId,
+        show_name: validatedShowName,
+        poster_path: posterPath,
+        last_watched_season: 0,
+        last_watched_episode: 0,
+        followed_at: new Date().toISOString(),
+      });
+      localStorage.setItem(key, JSON.stringify(filtered));
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['followed-shows'] });
@@ -211,14 +178,10 @@ export function useFollowedShows() {
   const unfollowShowMutation = useMutation({
     mutationFn: async (showId: number) => {
       if (!user) throw new Error('Not authenticated');
-      
-      const { error } = await supabase
-        .from('followed_shows')
-        .delete()
-        .eq('user_id', user.id)
-        .eq('show_id', showId);
-      
-      if (error) throw error;
+      const key = `cinetrekker_followed_shows_${user.id}`;
+      const list: FollowedShow[] = JSON.parse(localStorage.getItem(key) || '[]');
+      const filtered = list.filter(s => s.show_id !== showId);
+      localStorage.setItem(key, JSON.stringify(filtered));
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['followed-shows'] });

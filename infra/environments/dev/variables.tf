@@ -27,3 +27,15 @@ variable "db_username" {
   type        = string
   default     = "dbadmin"
 }
+
+variable "alert_emails" {
+  description = "Adresses email de l'équipe recevant les notifications CloudWatch via Amazon SNS (ALARM & OK)"
+  type        = list(string)
+  default = [
+    "mohamed.jebahi21@gmail.com",
+    "lamerimohamed870@gmail.com",
+    "salmabenkahla40@gmail.com",
+    "arijchaibi51@gmail.com",
+    "Mohidinemoha5@gmail.com"
+  ]
+}

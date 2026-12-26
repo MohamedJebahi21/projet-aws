@@ -53,3 +53,4 @@ Conformément à la règle d'exploitation du projet (§3.1), toute ressource fac
 | 2026-12-09 12:51 | Reconstruction | Reussie (16 m 46 s) | http://cinetrekker-dev-alb-836201144.us-east-1.elb.amazonaws.com |
 | 2026-12-09 15:46 | Destruction | Reussie (6 m 4 s) | Credit preserve |
 | 2026-12-09 17:17 | Reconstruction | Reussie (19 m 33 s) | http://cinetrekker-dev-alb-1901668799.us-east-1.elb.amazonaws.com |
+| 2026-12-09 18:57 | Destruction | Reussie (7 m 25 s) | Credit preserve |

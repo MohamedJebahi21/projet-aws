@@ -100,7 +100,6 @@ export default function TrustCenter() {
           "trustCenter.seoDescription",
           "CineTrekker privacy, account controls, accessibility, service status, and support information.",
         )}
-        canonical="https://cinetrekker.vercel.app/trust"
       />
       <main className="page-container pt-20 pb-24 md:pb-12">
         <div className="mx-auto max-w-5xl space-y-7">

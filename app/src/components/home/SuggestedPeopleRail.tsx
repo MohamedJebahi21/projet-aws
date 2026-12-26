@@ -156,8 +156,8 @@ export function SuggestedPeopleRail() {
       profiles
         .filter((profile) => profile.user_id !== user?.id)
         .sort((left, right) => {
-          const leftScore = left.followers_count * 2 + left.comments_count;
-          const rightScore = right.followers_count * 2 + right.comments_count;
+          const leftScore = left.followers_count * 2 + (left.comments_count ?? 0);
+          const rightScore = right.followers_count * 2 + (right.comments_count ?? 0);
           return rightScore - leftScore;
         })
         .slice(0, 6),

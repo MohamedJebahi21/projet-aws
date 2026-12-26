@@ -65,10 +65,28 @@ def show_centralized_logs(limit=12):
 def show_alarms_status():
     session = boto3.Session(region_name=REGION)
     cw = session.client("cloudwatch")
+    sns = session.client("sns")
     alarms = cw.describe_alarms(AlarmNamePrefix=f"{PREFIX}-alarm-").get("MetricAlarms", [])
-    print("\n--- ETAT EN DIRECT DES ALARMES CLOUDWATCH ---")
+    print("\n--- ETAT EN DIRECT DES ALARMES CLOUDWATCH & NOTIFICATIONS SNS ---")
     for a in alarms:
-        print(f"  * {a['AlarmName']} -> [{a['StateValue']}] ({a.get('MetricName')} {a.get('ComparisonOperator')} {a.get('Threshold')})")
+        sns_linked = any("sns" in act for act in a.get("AlarmActions", []))
+        ok_linked = any("sns" in act for act in a.get("OKActions", []))
+        notif_tag = f" [SNS ALARM={'OUI' if sns_linked else 'NON'}, OK={'OUI' if ok_linked else 'NON'}]"
+        print(f"  * {a['AlarmName']} -> [{a['StateValue']}] ({a.get('MetricName')} {a.get('ComparisonOperator')} {a.get('Threshold')}){notif_tag}")
+
+    try:
+        topics = [t["TopicArn"] for t in sns.list_topics().get("Topics", []) if f"{PREFIX}-cloudwatch-alerts" in t["TopicArn"]]
+        if topics:
+            t_arn = topics[0]
+            subs = sns.list_subscriptions_by_topic(TopicArn=t_arn).get("Subscriptions", [])
+            print(f"\n--- ABONNEMENTS EMAIL AMAZON SNS ({t_arn.split(':')[-1]}) ---")
+            for s in subs:
+                sub_arn = s.get("SubscriptionArn", "")
+                status = "CONFIRME (Actif)" if sub_arn.startswith("arn:aws:sns:") else "EN ATTENTE DE CONFIRMATION MAIL (PendingConfirmation)"
+                print(f"  * {s.get('Endpoint')} -> [{status}]")
+    except Exception:
+        pass
+
     return {a["AlarmName"]: a["StateValue"] for a in alarms}
 
 
@@ -103,8 +121,8 @@ def trigger_alarm_unhealthy_live(auto_repair=True):
         print("\n[ETAPE 1] Injection de la panne de controle de sante ALB (/erreur-panne-provoquee-404)...")
         subprocess.run([sys.executable, inject_script, "health_path"], check=True)
 
-        print("\n[ETAPE 2] Surveillance en direct de la bascule de l'alarme CloudWatch vers 'ALARM' (~45-75s)...")
-        for i in range(1, 24):
+        print("\n[ETAPE 2] Surveillance en direct de la bascule de l'alarme CloudWatch vers 'ALARM' (~60-150s)...")
+        for i in range(1, 37):
             time.sleep(5)
             unhealthy_count = 0
             if tg_arn:

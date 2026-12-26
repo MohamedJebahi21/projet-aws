@@ -75,31 +75,38 @@ export function LibraryImporterDialog(props: LibraryImporterDialogProps) {
     let failedCount = 0;
     const total = parseResult.items.length;
 
-    // Process items in chunks to avoid overwhelming TMDB / Supabase
+    // Process items in chunks to avoid overwhelming TMDB / API
     for (let i = 0; i < total; i++) {
       const item = parseResult.items[i];
       try {
         let tmdbId = item.tmdbId;
 
         if (!tmdbId) {
-          // Resolve TMDB ID via search
+          // Resolve TMDB ID via search with title verification
+          const cleanTitle = (item.title || "").toLowerCase().trim();
           if (item.mediaType === "tv") {
             const searchRes = await searchTV(item.title);
-            const match = searchRes.results?.find((r) => {
+            const candidates = searchRes.results || [];
+            const match = candidates.find((r) => {
+              const name = (r.name || r.original_name || "").toLowerCase();
+              const titleMatches = name === cleanTitle || name.includes(cleanTitle) || cleanTitle.includes(name);
               if (item.year && r.first_air_date) {
-                return r.first_air_date.startsWith(String(item.year));
+                return titleMatches && r.first_air_date.startsWith(String(item.year));
               }
-              return true;
-            }) || searchRes.results?.[0];
+              return titleMatches;
+            }) || (candidates.length > 0 && (candidates[0].name || "").toLowerCase().includes(cleanTitle.slice(0, 4)) ? candidates[0] : null);
             if (match) tmdbId = match.id;
           } else {
             const searchRes = await searchMovies(item.title);
-            const match = searchRes.results?.find((r) => {
+            const candidates = searchRes.results || [];
+            const match = candidates.find((r) => {
+              const title = (r.title || r.original_title || "").toLowerCase();
+              const titleMatches = title === cleanTitle || title.includes(cleanTitle) || cleanTitle.includes(title);
               if (item.year && r.release_date) {
-                return r.release_date.startsWith(String(item.year));
+                return titleMatches && r.release_date.startsWith(String(item.year));
               }
-              return true;
-            }) || searchRes.results?.[0];
+              return titleMatches;
+            }) || (candidates.length > 0 && (candidates[0].title || "").toLowerCase().includes(cleanTitle.slice(0, 4)) ? candidates[0] : null);
             if (match) tmdbId = match.id;
           }
         }

@@ -100,7 +100,7 @@ module "calcul" {
   ]
 }
 
-# 6. Module Supervision (CloudWatch Logs, Dashboard & Alarmes)
+# 6. Module Supervision (CloudWatch Logs, SNS Email Alerts, Dashboard & Alarmes)
 module "supervision" {
   source                  = "../../modules/supervision"
   prefix                  = var.prefix
@@ -110,5 +110,6 @@ module "supervision" {
   db_instance_id          = module.base_de_donnees.db_instance_id
   scale_out_policy_arn    = module.calcul.scale_out_policy_arn
   scale_in_policy_arn     = module.calcul.scale_in_policy_arn
+  alert_emails            = var.alert_emails
   tags                    = local.default_tags
 }

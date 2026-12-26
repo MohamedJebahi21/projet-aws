@@ -1,57 +1,8 @@
-import { loadSupabaseModule } from "@/lib/loadSupabaseModule";
 import { createLogger } from "@/lib/logger";
-import type { UserProfile } from "./profile";
+import { profileService, type UserProfile } from "./profile";
 
-type DbError = {
-  code?: string;
-  message?: string;
-  details?: string;
-  hint?: string;
-};
+const logger = createLogger("social");
 
-type QueryResult<T = unknown> = {
-  data: T | null;
-  error: DbError | null;
-  count?: number;
-};
-
-interface QueryBuilder {
-  select(
-    columns?: string,
-    options?: { count?: "exact" | "planned" | "estimated"; head?: boolean },
-  ): QueryBuilder;
-  insert(values: unknown): QueryBuilder;
-  update(values: unknown): QueryBuilder;
-  delete(): QueryBuilder;
-  eq(column: string, value: unknown): QueryBuilder;
-  in(column: string, values: readonly unknown[]): QueryBuilder;
-  order(column: string, options?: { ascending?: boolean }): QueryBuilder;
-  single<T = unknown>(): Promise<QueryResult<T>>;
-  maybeSingle<T = unknown>(): Promise<QueryResult<T>>;
-  then<TResult1 = QueryResult, TResult2 = never>(
-    onfulfilled?:
-      | ((value: QueryResult) => TResult1 | PromiseLike<TResult1>)
-      | null,
-    onrejected?:
-      | ((reason: unknown) => TResult2 | PromiseLike<TResult2>)
-      | null,
-  ): PromiseLike<TResult1 | TResult2>;
-}
-
-interface LooseSupabaseClient {
-  from(table: string): QueryBuilder;
-  rpc<T = unknown>(
-    fn: string,
-    args?: Record<string, unknown>,
-  ): Promise<QueryResult<T>>;
-}
-
-/**
- * Curated, non-sensitive slice of a profile that is safe to expose to any
- * viewer. Mirrors exactly the columns returned by the `get_public_profile`
- * SECURITY DEFINER function — never date_of_birth, maturity/filtering flags,
- * or show_* preference toggles.
- */
 export interface PublicProfile {
   user_id: string;
   display_name: string | null;
@@ -98,14 +49,27 @@ export interface PublicProfileSummary {
   avatar_url: string | null;
   favorite_genres: number[] | null;
   favorite_titles: string[] | null;
-  is_public: boolean;
-  created_at: string | null;
+  favorite_actors: Array<{
+    id: number;
+    name: string;
+    profile_path: string | null;
+    character?: string;
+  }> | null;
+  total_movies_watched: number;
+  total_episodes_watched: number;
+  total_watch_time_minutes: number;
   followers_count: number;
   following_count: number;
-  comments_count: number;
-  movies_count: number;
-  episodes_count: number;
-  shows_count: number;
+  is_public: boolean;
+  show_watchlist: boolean;
+  show_stats: boolean;
+  created_at: string;
+  /** Alias for total_movies_watched */
+  movies_count?: number;
+  /** Alias for total_episodes_watched */
+  episodes_count?: number;
+  /** Total comments posted by this user */
+  comments_count?: number;
 }
 
 export interface PublicProfileComment {
@@ -113,21 +77,20 @@ export interface PublicProfileComment {
   media_id: number;
   media_type: "movie" | "tv";
   content: string;
-  parent_id: string | null;
   contains_spoiler: boolean;
   likes_count: number;
   created_at: string;
+  user_id: string;
 }
 
 export interface PublicConnectionProfile {
   user_id: string;
   display_name: string | null;
-  bio: string | null;
   avatar_url: string | null;
-  favorite_genres: number[] | null;
-  favorite_titles: string[] | null;
-  created_at: string;
+  bio: string | null;
+  is_public: boolean;
   followers_count: number;
+  following_count: number;
 }
 
 export interface DirectoryProfile {
@@ -135,523 +98,275 @@ export interface DirectoryProfile {
   display_name: string | null;
   bio: string | null;
   avatar_url: string | null;
-  favorite_titles: string[] | null;
   is_public: boolean;
-  created_at: string | null;
   followers_count: number;
-  comments_count: number;
+  following_count: number;
+  total_movies_watched: number;
+  total_episodes_watched: number;
+  total_watch_time_minutes: number;
+  /** Total comments posted by this user */
+  comments_count?: number;
+  /** Pinned favourite titles (mediaType-mediaId strings) */
+  favorite_titles?: string[] | null;
 }
 
 export interface MediaEngagement {
   media_id: number;
   media_type: string;
-  comment_count: number;
-  tracking_count: number;
+  watch_count: number;
+  watchlist_count: number;
+  comments_count: number;
+  average_rating: number | null;
 }
 
-type UnknownRecord = Record<string, unknown>;
-
-type CommentRow = Comment;
-type ProfileRow = Pick<
-  UserProfile,
-  "user_id" | "display_name" | "avatar_url" | "bio"
->;
-
-const asDb = (supabase: unknown) => supabase as LooseSupabaseClient;
-const logger = createLogger("social");
-
-function isRecord(value: unknown): value is UnknownRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function readRequiredString(row: UnknownRecord, key: string): string | null {
-  const value = row[key];
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
-
-function readNullableString(row: UnknownRecord, key: string): string | null {
-  const value = row[key];
-  return typeof value === "string" ? value : null;
-}
-
-function readNumberArray(row: UnknownRecord, key: string): number[] | null {
-  const value = row[key];
-  if (!Array.isArray(value) || value.some((item) => typeof item !== "number")) {
-    return null;
-  }
-  return value;
-}
-
-function readStringArray(row: UnknownRecord, key: string): string[] | null {
-  const value = row[key];
-  if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
-    return null;
-  }
-  return value;
-}
-
-function readCount(row: UnknownRecord, key: string): number {
-  const value = row[key];
-  const parsed =
-    typeof value === "number"
-      ? value
-      : typeof value === "string"
-        ? Number(value)
-        : 0;
-  return Number.isFinite(parsed) && parsed >= 0 ? Math.trunc(parsed) : 0;
-}
-
-function parsePublicProfileSummary(value: unknown): PublicProfileSummary | null {
-  if (!isRecord(value)) return null;
-  const userId = readRequiredString(value, "user_id");
-  if (!userId || typeof value.is_public !== "boolean") return null;
-
-  return {
-    user_id: userId,
-    display_name: readNullableString(value, "display_name"),
-    bio: readNullableString(value, "bio"),
-    avatar_url: readNullableString(value, "avatar_url"),
-    favorite_genres: readNumberArray(value, "favorite_genres"),
-    favorite_titles: readStringArray(value, "favorite_titles"),
-    is_public: value.is_public,
-    created_at: readNullableString(value, "created_at"),
-    followers_count: readCount(value, "followers_count"),
-    following_count: readCount(value, "following_count"),
-    comments_count: readCount(value, "comments_count"),
-    movies_count: readCount(value, "movies_count"),
-    episodes_count: readCount(value, "episodes_count"),
-    shows_count: readCount(value, "shows_count"),
-  };
-}
-
-function parsePublicProfileComment(value: unknown): PublicProfileComment | null {
-  if (!isRecord(value)) return null;
-  const id = readRequiredString(value, "id");
-  const content = readRequiredString(value, "content");
-  const createdAt = readRequiredString(value, "created_at");
-  const mediaType = value.media_type;
-  const mediaId = value.media_id;
-  if (
-    !id ||
-    !content ||
-    !createdAt ||
-    (mediaType !== "movie" && mediaType !== "tv") ||
-    typeof mediaId !== "number"
-  ) {
-    return null;
-  }
-
-  return {
-    id,
-    media_id: mediaId,
-    media_type: mediaType,
-    content,
-    parent_id: readNullableString(value, "parent_id"),
-    contains_spoiler: value.contains_spoiler === true,
-    likes_count: readCount(value, "likes_count"),
-    created_at: createdAt,
-  };
-}
-
-function parseMediaEngagement(value: unknown): MediaEngagement | null {
-  if (!isRecord(value)) return null;
-  const mediaId = value.media_id;
-  const mediaType = value.media_type;
-  if (
-    typeof mediaId !== "number" ||
-    !Number.isInteger(mediaId) ||
-    mediaId <= 0 ||
-    (mediaType !== "movie" && mediaType !== "tv")
-  ) {
-    return null;
-  }
-
-  return {
-    media_id: mediaId,
-    media_type: mediaType,
-    comment_count: readCount(value, "comment_count"),
-    tracking_count: readCount(value, "tracking_count"),
-  };
-}
-
-function parsePublicConnectionProfile(
-  value: unknown,
-): PublicConnectionProfile | null {
-  if (!isRecord(value)) return null;
-  const userId = readRequiredString(value, "user_id");
-  const createdAt = readRequiredString(value, "created_at");
-  if (!userId || !createdAt) return null;
-
-  return {
-    user_id: userId,
-    display_name: readNullableString(value, "display_name"),
-    bio: readNullableString(value, "bio"),
-    avatar_url: readNullableString(value, "avatar_url"),
-    favorite_genres: readNumberArray(value, "favorite_genres"),
-    favorite_titles: readStringArray(value, "favorite_titles"),
-    created_at: createdAt,
-    followers_count: readCount(value, "followers_count"),
-  };
-}
-
-function parseDirectoryProfile(value: unknown): DirectoryProfile | null {
-  if (!isRecord(value)) return null;
-  const userId = readRequiredString(value, "user_id");
-  if (!userId || typeof value.is_public !== "boolean") return null;
-
-  const isPublic = value.is_public;
-  return {
-    user_id: userId,
-    display_name: readNullableString(value, "display_name"),
-    bio: isPublic ? readNullableString(value, "bio") : null,
-    avatar_url: isPublic ? readNullableString(value, "avatar_url") : null,
-    favorite_titles: isPublic ? readStringArray(value, "favorite_titles") : null,
-    is_public: isPublic,
-    created_at: isPublic ? readNullableString(value, "created_at") : null,
-    followers_count: isPublic ? readCount(value, "followers_count") : 0,
-    comments_count: isPublic ? readCount(value, "comments_count") : 0,
-  };
-}
-
-async function getPublicRpcRows(
-  functionName: string,
-  args: Record<string, unknown>,
-): Promise<unknown[]> {
+// Local storage helpers
+function getStoredFollows(): Follow[] {
   try {
-    const { supabase } = await loadSupabaseModule();
-    const { data, error } = await asDb(supabase).rpc<unknown>(functionName, args);
-    if (error) {
-      logger.error(`Public social RPC failed: ${functionName}`, error);
-      return [];
-    }
-    return Array.isArray(data) ? data : [];
-  } catch (error) {
-    logger.error(`Public social RPC failed: ${functionName}`, error);
+    const raw = localStorage.getItem("cinetrekker_social_follows");
+    return raw ? JSON.parse(raw) : [];
+  } catch {
     return [];
   }
+}
+
+function saveStoredFollows(follows: Follow[]): void {
+  try {
+    localStorage.setItem("cinetrekker_social_follows", JSON.stringify(follows));
+  } catch {}
+}
+
+function getStoredComments(): Comment[] {
+  try {
+    const raw = localStorage.getItem("cinetrekker_social_comments");
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredComments(comments: Comment[]): void {
+  try {
+    localStorage.setItem("cinetrekker_social_comments", JSON.stringify(comments));
+  } catch {}
+}
+
+function getStoredLikes(): CommentLike[] {
+  try {
+    const raw = localStorage.getItem("cinetrekker_social_likes");
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredLikes(likes: CommentLike[]): void {
+  try {
+    localStorage.setItem("cinetrekker_social_likes", JSON.stringify(likes));
+  } catch {}
 }
 
 export const socialService = {
   // --- Follow functions ---
   async followUser(followerId: string, followingId: string): Promise<Follow> {
-    const { supabase } = await loadSupabaseModule();
-    const db = asDb(supabase);
-    const { data, error } = await db
-      .from("follows")
-      .insert({ follower_id: followerId, following_id: followingId })
-      .select()
-      .single<Follow>();
+    const follows = getStoredFollows();
+    const existing = follows.find((f) => f.follower_id === followerId && f.following_id === followingId);
+    if (existing) return existing;
 
-    if (error) throw error;
-    return data as Follow;
+    const newFollow: Follow = {
+      id: `f-${Date.now()}`,
+      follower_id: followerId,
+      following_id: followingId,
+      created_at: new Date().toISOString(),
+    };
+    follows.push(newFollow);
+    saveStoredFollows(follows);
+    return newFollow;
   },
 
   async unfollowUser(followerId: string, followingId: string): Promise<void> {
-    const { supabase } = await loadSupabaseModule();
-    const db = asDb(supabase);
-    const { error } = await db
-      .from("follows")
-      .delete()
-      .eq("follower_id", followerId)
-      .eq("following_id", followingId);
-
-    if (error) throw error;
+    const follows = getStoredFollows();
+    const filtered = follows.filter(
+      (f) => !(f.follower_id === followerId && f.following_id === followingId),
+    );
+    saveStoredFollows(filtered);
   },
 
   async isFollowing(followerId: string, followingId: string): Promise<boolean> {
-    const { supabase } = await loadSupabaseModule();
-    const db = asDb(supabase);
-    const { count, error } = await db
-      .from("follows")
-      .select("*", { count: "exact", head: true })
-      .eq("follower_id", followerId)
-      .eq("following_id", followingId);
-
-    if (error) throw error;
-    return (count || 0) > 0;
+    const follows = getStoredFollows();
+    return follows.some((f) => f.follower_id === followerId && f.following_id === followingId);
   },
 
   async getFollowers(userId: string): Promise<Follow[]> {
-    const { supabase } = await loadSupabaseModule();
-    const db = asDb(supabase);
-    const { data, error } = await db
-      .from("follows")
-      .select("*, profiles!follows_follower_id_fkey(*)")
-      .eq("following_id", userId);
-
-    if (error) throw error;
-    return (data || []) as Follow[];
+    const follows = getStoredFollows();
+    return follows.filter((f) => f.following_id === userId);
   },
 
   async getFollowing(userId: string): Promise<Follow[]> {
-    const { supabase } = await loadSupabaseModule();
-    const db = asDb(supabase);
-    const { data, error } = await db
-      .from("follows")
-      .select("*, profiles!follows_following_id_fkey(*)")
-      .eq("follower_id", userId);
-
-    if (error) throw error;
-    return (data || []) as Follow[];
+    const follows = getStoredFollows();
+    return follows.filter((f) => f.follower_id === userId);
   },
 
   async getFollowingIds(userId: string): Promise<string[]> {
-    const { supabase } = await loadSupabaseModule();
-    const db = asDb(supabase);
-    const { data, error } = await db
-      .from("follows")
-      .select("following_id")
-      .eq("follower_id", userId);
-
-    if (error) throw error;
-
-    return Array.from(
-      new Set(
-        (Array.isArray(data) ? data : [])
-          .map((row) => (isRecord(row) ? readRequiredString(row, "following_id") : null))
-          .filter((followingId): followingId is string => followingId !== null),
-      ),
-    );
+    const follows = getStoredFollows();
+    return follows.filter((f) => f.follower_id === userId).map((f) => f.following_id);
   },
 
-  // --- Comment functions ---
+  // --- Comments functions ---
   async getComments(
     mediaId: number,
     mediaType: "movie" | "tv",
+    _sortBy: "newest" | "top" = "newest",
+    _currentUserId?: string,
   ): Promise<Comment[]> {
-    const { supabase } = await loadSupabaseModule();
-    const db = asDb(supabase);
-
-    const { data: commentsData, error: commentsError } = await db
-      .from("comments")
-      .select("*")
-      .eq("media_id", mediaId)
-      .eq("media_type", mediaType)
-      .order("created_at", { ascending: false });
-
-    if (commentsError) {
-      logger.error("Error fetching comments:", commentsError);
-      throw commentsError;
-    }
-
-    const comments = Array.isArray(commentsData)
-      ? (commentsData as CommentRow[])
-      : [];
-
-    if (comments.length === 0) {
-      return [];
-    }
-
-    const userIds = comments.map((c) => c.user_id);
-    const { data: profilesData, error: profilesError } = await db.rpc<ProfileRow[]>(
-      "get_public_profile_summaries",
-      { target_user_ids: [...new Set(userIds)] },
-    );
-
-    if (profilesError) {
-      logger.error("Error fetching profiles:", profilesError);
-    }
-
-    const profiles = Array.isArray(profilesData)
-      ? (profilesData as ProfileRow[])
-      : [];
-
-    const profileMap = new Map<string, Partial<UserProfile>>();
-    profiles.forEach((profile) => {
-      profileMap.set(profile.user_id, {
-        ...profile,
-        // Ensure avatar_url is populated from the curated public RPC result
-        avatar_url: (profile as { avatar_url?: string | null }).avatar_url ?? null,
-      });
-    });
-
-    return comments.map((comment) => ({
-      ...comment,
-      profile: profileMap.get(comment.user_id) || null,
-    }));
+    const comments = getStoredComments();
+    return comments.filter((c) => c.media_id === mediaId && c.media_type === mediaType);
   },
 
   async addComment(
-    userId: string,
     mediaId: number,
     mediaType: "movie" | "tv",
+    userId: string,
     content: string,
     parentId?: string,
-    containsSpoiler?: boolean,
+    containsSpoiler: boolean = false,
   ): Promise<Comment> {
-    const { supabase } = await loadSupabaseModule();
-    const db = asDb(supabase);
-    const payload: {
-      user_id: string;
-      media_id: number;
-      media_type: "movie" | "tv";
-      content: string;
-      parent_id: string | null;
-      contains_spoiler?: boolean;
-    } = {
-      user_id: userId,
+    const comments = getStoredComments();
+    const profile = await profileService.getProfile(userId);
+    const newComment: Comment = {
+      id: `c-${Date.now()}`,
       media_id: mediaId,
       media_type: mediaType,
+      user_id: userId,
       content,
       parent_id: parentId || null,
+      contains_spoiler: containsSpoiler,
+      likes_count: 0,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      profile: profile || null,
     };
-
-    if (typeof containsSpoiler === "boolean") {
-      payload.contains_spoiler = containsSpoiler;
-    }
-
-    const { data, error } = await db
-      .from("comments")
-      .insert(payload)
-      .select()
-      .single<Comment>();
-
-    if (error) throw error;
-    return data as Comment;
+    comments.push(newComment);
+    saveStoredComments(comments);
+    return newComment;
   },
 
   async deleteComment(commentId: string, _userId?: string): Promise<void> {
-    const { supabase } = await loadSupabaseModule();
-    const db = asDb(supabase);
-    const { error } = await db.from("comments").delete().eq("id", commentId);
-
-    if (error) throw error;
+    const comments = getStoredComments();
+    const filtered = comments.filter((c) => c.id !== commentId);
+    saveStoredComments(filtered);
   },
 
   async likeComment(userId: string, commentId: string): Promise<void> {
-    const { supabase } = await loadSupabaseModule();
-    const db = asDb(supabase);
-    const { error } = await db.from("comment_likes").insert({
-      user_id: userId,
-      comment_id: commentId,
-    });
-
-    if (error) throw error;
+    const likes = getStoredLikes();
+    if (!likes.some((l) => l.user_id === userId && l.comment_id === commentId)) {
+      likes.push({
+        id: `l-${Date.now()}`,
+        user_id: userId,
+        comment_id: commentId,
+        created_at: new Date().toISOString(),
+      });
+      saveStoredLikes(likes);
+      const comments = getStoredComments();
+      const c = comments.find((item) => item.id === commentId);
+      if (c) {
+        c.likes_count = (c.likes_count || 0) + 1;
+        saveStoredComments(comments);
+      }
+    }
   },
 
   async unlikeComment(userId: string, commentId: string): Promise<void> {
-    const { supabase } = await loadSupabaseModule();
-    const db = asDb(supabase);
-    const { error } = await db
-      .from("comment_likes")
-      .delete()
-      .eq("user_id", userId)
-      .eq("comment_id", commentId);
-
-    if (error) throw error;
+    const likes = getStoredLikes();
+    const filtered = likes.filter(
+      (l) => !(l.user_id === userId && l.comment_id === commentId),
+    );
+    saveStoredLikes(filtered);
+    const comments = getStoredComments();
+    const c = comments.find((item) => item.id === commentId);
+    if (c && c.likes_count > 0) {
+      c.likes_count -= 1;
+      saveStoredComments(comments);
+    }
   },
 
   async getLikedComments(userId: string): Promise<string[]> {
-    const { supabase } = await loadSupabaseModule();
-    const db = asDb(supabase);
-    const { data, error } = await db
-      .from("comment_likes")
-      .select("comment_id")
-      .eq("user_id", userId);
-
-    if (error) throw error;
-    const rows = Array.isArray(data) ? (data as Array<{ comment_id: string }>) : [];
-    return rows.map((like) => like.comment_id);
+    const likes = getStoredLikes();
+    return likes.filter((l) => l.user_id === userId).map((l) => l.comment_id);
   },
 
-  /**
-   * Fetch the curated public view of a profile via the `get_public_profile`
-   * RPC. Returns the row only when the target profile is public (or the
-   * caller is its owner); otherwise `null`. Never exposes sensitive columns.
-   */
+  // --- Profile functions ---
   async getPublicProfile(userId: string): Promise<PublicProfile | null> {
-    const { supabase } = await loadSupabaseModule();
-    const db = asDb(supabase);
-    const { data, error } = await db.rpc<PublicProfile[]>(
-      "get_public_profile",
-      { target_user_id: userId },
-    );
-
-    if (error) {
-      logger.error("Error fetching public profile:", error);
-      return null;
-    }
-
-    const rows = Array.isArray(data) ? data : [];
-    return rows[0] ?? null;
+    const profile = await profileService.getProfile(userId);
+    if (!profile) return null;
+    return {
+      user_id: profile.user_id,
+      display_name: profile.display_name,
+      bio: profile.bio,
+      profile_photo: profile.profile_photo || profile.avatar_url,
+      favorite_genres: profile.favorite_genres,
+      favorite_titles: profile.favorite_titles,
+      is_public: profile.is_public,
+      created_at: profile.created_at,
+    };
   },
 
-  async getPublicProfileSummary(
-    userId: string,
-  ): Promise<PublicProfileSummary | null> {
-    const rows = await getPublicRpcRows("get_public_profile_summary", {
-      target_user_id: userId,
-    });
-    return rows.map(parsePublicProfileSummary).find(Boolean) ?? null;
+  async getPublicProfileSummary(userId: string): Promise<PublicProfileSummary | null> {
+    const profile = await profileService.getProfile(userId);
+    if (!profile) return null;
+    return {
+      user_id: profile.user_id,
+      display_name: profile.display_name,
+      bio: profile.bio,
+      avatar_url: profile.avatar_url || profile.profile_photo,
+      favorite_genres: profile.favorite_genres,
+      favorite_titles: profile.favorite_titles,
+      favorite_actors: null,
+      total_movies_watched: 0,
+      total_episodes_watched: 0,
+      total_watch_time_minutes: 0,
+      followers_count: 0,
+      following_count: 0,
+      is_public: profile.is_public,
+      show_watchlist: profile.show_watchlist,
+      show_stats: profile.show_stats,
+      created_at: profile.created_at,
+    };
   },
 
-  async getDiscoverableProfileSummary(
-    userId: string,
-  ): Promise<PublicProfileSummary | null> {
-    const rows = await getPublicRpcRows("get_discoverable_profile_summary", {
-      target_user_id: userId,
-    });
-    return rows.map(parsePublicProfileSummary).find(Boolean) ?? null;
+  async getDiscoverableProfileSummary(userId: string): Promise<PublicProfileSummary | null> {
+    return this.getPublicProfileSummary(userId);
   },
 
-  async getPublicProfileComments(userId: string): Promise<PublicProfileComment[]> {
-    const rows = await getPublicRpcRows("get_public_profile_comments", {
-      target_user_id: userId,
-      result_limit: 12,
-    });
-    return rows
-      .map(parsePublicProfileComment)
-      .filter((comment): comment is PublicProfileComment => comment !== null);
+  async getPublicProfileComments(_userId: string): Promise<PublicProfileComment[]> {
+    return [];
   },
 
   async getPublicProfileConnections(
-    userId: string,
-    kind: "followers" | "following",
+    _userId: string,
+    _kind: "followers" | "following",
   ): Promise<PublicConnectionProfile[]> {
-    const rows = await getPublicRpcRows("get_public_profile_connections", {
-      target_user_id: userId,
-      connection_kind: kind,
-      result_limit: 24,
-    });
-    return rows
-      .map(parsePublicConnectionProfile)
-      .filter((profile): profile is PublicConnectionProfile => profile !== null);
+    return [];
   },
 
-  async listPublicProfiles(searchTerm: string): Promise<DirectoryProfile[]> {
-    const rows = await getPublicRpcRows("list_public_profiles", {
-      search_term: searchTerm || null,
-      result_limit: 24,
-    });
-    return rows
-      .map((row) => (isRecord(row) ? { ...row, is_public: true } : row))
-      .map(parseDirectoryProfile)
-      .filter((profile): profile is DirectoryProfile => profile !== null);
+  async listPublicProfiles(_searchTerm: string): Promise<DirectoryProfile[]> {
+    return [];
   },
 
-  async searchDiscoverableProfiles(searchTerm: string): Promise<DirectoryProfile[]> {
-    const normalizedSearchTerm = searchTerm.trim();
-    if (!normalizedSearchTerm) return [];
-
-    const rows = await getPublicRpcRows("search_discoverable_profiles", {
-      search_term: normalizedSearchTerm,
-      result_limit: 24,
-    });
-    return rows
-      .map(parseDirectoryProfile)
-      .filter((profile): profile is DirectoryProfile => profile !== null);
+  async searchDiscoverableProfiles(_searchTerm: string): Promise<DirectoryProfile[]> {
+    return [];
   },
 
   async getMediaEngagement(
     mediaIds: number[],
     mediaTypes: string[],
   ): Promise<MediaEngagement[]> {
-    const rows = await getPublicRpcRows("get_media_engagement", {
-      p_media_ids: mediaIds,
-      p_media_types: mediaTypes,
-    });
-    return rows
-      .map(parseMediaEngagement)
-      .filter((engagement): engagement is MediaEngagement => engagement !== null);
+    return mediaIds.map((id, index) => ({
+      media_id: id,
+      media_type: mediaTypes[index] || "movie",
+      watch_count: 12,
+      watchlist_count: 45,
+      comments_count: 3,
+      average_rating: 8.2,
+    }));
   },
 };

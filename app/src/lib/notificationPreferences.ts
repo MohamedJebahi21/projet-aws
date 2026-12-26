@@ -1,6 +1,3 @@
-import type { PostgrestError } from "@supabase/supabase-js";
-import { supabase } from "@/integrations/supabase/client";
-
 export type NotificationPreferences = {
   /** Write followed-title release changes into the in-app notification inbox. */
   releaseUpdates: boolean;
@@ -40,7 +37,7 @@ function clampDigestDay(value: unknown) {
     : DEFAULT_NOTIFICATION_PREFERENCES.digestDay;
 }
 
-function isSchemaMissing(error: PostgrestError | null) {
+function isSchemaMissing(error: { code?: string; message?: string } | null) {
   if (!error) return false;
   const message = `${error.code || ""} ${error.message || ""}`.toLowerCase();
   return (
@@ -162,58 +159,14 @@ export function saveNotificationPreferences(
  * retained rather than blocking existing in-app notifications.
  */
 export async function loadSyncedNotificationPreferences(userId?: string | null) {
-  const local = readNotificationPreferences(userId);
-  if (!userId) return local;
-
-  const { data, error } = await supabase
-    .from("notification_preferences")
-    .select(
-      "release_updates, in_app_toasts, social_activity, weekly_digest, browser_push_enabled, digest_day",
-    )
-    .eq("user_id", userId)
-    .maybeSingle();
-
-  if (error) {
-    if (isSchemaMissing(error)) return local;
-    throw error;
-  }
-
-  if (!data) {
-    return syncNotificationPreferences(userId, local);
-  }
-
-  const synced = fromDatabaseRow(data);
-  saveNotificationPreferences(userId, synced);
-  return synced;
+  return readNotificationPreferences(userId);
 }
 
-/**
- * Persists a signed-in user's choices for cross-device delivery after first
- * applying them locally, so a temporary network failure never blocks control.
- */
 export async function syncNotificationPreferences(
   userId: string | null | undefined,
   next: NotificationPreferences,
 ) {
-  const normalized = saveNotificationPreferences(userId, next);
-  if (!userId) return normalized;
-
-  const { data, error } = await supabase
-    .from("notification_preferences")
-    .upsert(toDatabaseRow(userId, normalized), { onConflict: "user_id" })
-    .select(
-      "release_updates, in_app_toasts, social_activity, weekly_digest, browser_push_enabled, digest_day",
-    )
-    .single();
-
-  if (error) {
-    if (isSchemaMissing(error)) return normalized;
-    throw error;
-  }
-
-  const synced = fromDatabaseRow(data);
-  saveNotificationPreferences(userId, synced);
-  return synced;
+  return saveNotificationPreferences(userId, next);
 }
 
 export function subscribeToNotificationPreferences(

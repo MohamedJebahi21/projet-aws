@@ -730,7 +730,6 @@ Track your cinematic journey on CineTrekker!`;
           "achievements.seoDescription",
           "Track your cinematic milestones and achievement progress",
         )}
-        canonical="https://cinetrekker.vercel.app/achievements"
       />
 
       <div className="ct-page-shell min-h-screen px-4 pb-24 pt-20 sm:pb-10">

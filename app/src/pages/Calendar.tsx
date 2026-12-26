@@ -553,7 +553,6 @@ export default function Calendar() {
       <SEO
         title={t('calendar.title')}
         description={t('calendar.subtitle')}
-        canonical="https://cinetrekker.vercel.app/calendar"
       />
 
       <div className="ct-page-shell min-h-screen">

@@ -266,7 +266,7 @@ export function MediaComments({ mediaId, mediaType }: MediaCommentsProps) {
     mutationFn: async (text: string) => {
       if (!user?.id) throw new Error("Not logged in");
       setIsSubmitting(true);
-      return await socialService.addComment(user.id, mediaId, mediaType, text, undefined, containsSpoiler);
+      return await socialService.addComment(mediaId, mediaType, user.id, text, undefined, containsSpoiler);
     },
     onSuccess: () => {
       setNewComment("");
@@ -289,7 +289,7 @@ export function MediaComments({ mediaId, mediaType }: MediaCommentsProps) {
     mutationFn: async ({ text, parentId }: { text: string; parentId: string }) => {
       if (!user?.id) throw new Error("Not logged in");
       setIsSubmittingReply(true);
-      return await socialService.addComment(user.id, mediaId, mediaType, text, parentId);
+      return await socialService.addComment(mediaId, mediaType, user.id, text, parentId);
     },
     onSuccess: () => {
       setReplyContent("");

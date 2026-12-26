@@ -129,6 +129,10 @@ export function CommunityActivityFeed() {
 
   const items = activityQuery.data ?? [];
 
+  if (!user || items.length === 0) {
+    return null;
+  }
+
   return (
     <section
       className="ct-panel relative overflow-hidden p-5 md:p-6"

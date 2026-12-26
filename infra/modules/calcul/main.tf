@@ -109,10 +109,11 @@ resource "aws_launch_template" "app" {
 
               echo "=== Demarrage de l'initialisation de l'instance ==="
 
-              # 1. Mise a jour et installation de Node.js + rsyslog + tar + gzip + agent CloudWatch
+              # 1. Mise a jour et installation de Node.js + Redis + rsyslog + tar + gzip + agent CloudWatch
               dnf update -y
-              dnf install -y nodejs amazon-cloudwatch-agent tar gzip rsyslog
+              dnf install -y nodejs redis6 amazon-cloudwatch-agent tar gzip rsyslog || dnf install -y nodejs redis amazon-cloudwatch-agent tar gzip rsyslog
               systemctl enable --now rsyslog || true
+              systemctl enable --now redis6 || systemctl enable --now redis || true
 
               # 2. Preparation des repertoires applicatifs et des journaux centralises (L6)
               mkdir -p /opt/app /etc/cinetrekker /var/log/cinetrekker
@@ -133,6 +134,7 @@ resource "aws_launch_template" "app" {
               DB_PASSWORD=$DB_SECRET_VAL
               S3_BUCKET_NAME=${var.bucket_name}
               AWS_REGION=us-east-1
+              REDIS_URL=redis://127.0.0.1:6379
               NODE_ENV=production
               ENVFILE
               chmod 600 /etc/cinetrekker/app.env

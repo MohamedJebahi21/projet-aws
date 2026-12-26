@@ -47,17 +47,14 @@ export function NotificationMediaThumb({
   }
 
   return (
-    <Image
+    <img
       src={getImageUrl(posterPath, "w185") || ""}
       alt={alt}
-      width={92}
-      height={138}
       className={
         className ||
-        "h-12 w-8 shrink-0 rounded-md border border-border/60 object-cover"
+        "h-12 w-8 shrink-0 rounded-md border border-border/60 object-cover object-center"
       }
       loading="lazy"
-      showSkeleton
     />
   );
 }

@@ -35,6 +35,12 @@ variable "scale_in_policy_arn" {
   default     = ""
 }
 
+variable "alert_emails" {
+  description = "Liste des adresses email abonnées au topic SNS pour recevoir les alertes CloudWatch (ALARM et OK)"
+  type        = list(string)
+  default     = []
+}
+
 variable "tags" {
   description = "Étiquettes par défaut"
   type        = map(string)

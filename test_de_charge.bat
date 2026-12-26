@@ -1,6 +1,5 @@
 @echo off
 title Test de Charge Haute Intensite - Auto Scaling CineTrekker
-color 0E
 
 call :MAIN
 echo.
@@ -13,6 +12,13 @@ echo.
 echo ================================================================
 echo       TEST DE CHARGE HAUT DEBIT -- CINETREKKER AWS 3-TIERS
 echo ================================================================
+echo.
+
+set "ALB_URL=auto"
+set "ASG_NAME=auto"
+
+echo   URL cible  : Detection automatique (Terraform / AWS CLI)
+echo   Groupe ASG : Detection automatique (AWS CLI)
 echo.
 
 python --version >nul 2>&1
@@ -28,8 +34,8 @@ echo ================================================================
 echo.
 echo   [1] DEMO PROFESSEUR : FORCAGE AUTO-SCALING (Recommande)
 echo       - 60 workers continus pendant 75 secondes
-echo       - Sature la cible ALB / CPU et force le scale-out ASG
-echo       - Detecte automatiquement l'ALB et affiche la 3e instance EC2
+echo       - Sature la cible ALB (50 req/min) et force le scale-out
+echo       - Affiche l'apparition des nouvelles instances en direct
 echo.
 echo   [2] CHARGE NOMINALE : 20 workers, 30 secondes (Verification)
 echo   [3] TEST RAPIDE     : 10 workers, 15 secondes
@@ -60,10 +66,8 @@ set "DURATION=15"
 goto RUN
 
 :MANUEL
-set /p "USERS=  Nombre de workers continus [50] : "
-if "%USERS%"=="" set "USERS=50"
-set /p "DURATION=  Duree du test en secondes [75] : "
-if "%DURATION%"=="" set "DURATION=75"
+set /p "USERS=  Nombre de workers continus : "
+set /p "DURATION=  Duree du test en secondes : "
 goto RUN
 
 :RUN
@@ -72,5 +76,5 @@ echo ================================================================
 echo   Demarrage du bombardement : %USERS% workers x %DURATION% secondes...
 echo ================================================================
 echo.
-python -u "%~dp0scripts\load_test.py" --url auto --users %USERS% --duration %DURATION%
+python -u "%~dp0scripts\load_test.py" --url "%ALB_URL%" --users %USERS% --duration %DURATION% --asg "%ASG_NAME%"
 goto :EOF

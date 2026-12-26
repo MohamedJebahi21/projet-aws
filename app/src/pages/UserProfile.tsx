@@ -37,7 +37,7 @@ import { TasteMatchCard } from "@/components/social/TasteMatchCard";
 import { PublicProfileSkeleton } from "@/components/profile/ProfilePageSkeletons";
 
 // Public-profile response contracts are parsed in the social service, keeping
-// direct Supabase RPC details out of this presentation component.
+// direct backend RPC details out of this presentation component.
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
@@ -500,19 +500,19 @@ export default function UserProfile() {
               },
               {
                 label: "Movies",
-                value: resolvedProfile.movies_count,
+                value: resolvedProfile.movies_count ?? resolvedProfile.total_movies_watched,
                 tab: "favorites" as const,
                 icon: Film,
               },
               {
                 label: "Episodes",
-                value: resolvedProfile.episodes_count,
+                value: resolvedProfile.episodes_count ?? resolvedProfile.total_episodes_watched,
                 tab: "favorites" as const,
                 icon: Tv,
               },
               {
                 label: "Comments",
-                value: resolvedProfile.comments_count,
+                value: resolvedProfile.comments_count ?? 0,
                 tab: "activity" as const,
                 icon: MessageSquare,
               },
@@ -619,7 +619,7 @@ export default function UserProfile() {
                   <div className="text-center py-16">
                     <MessageSquare className="h-10 w-10 mx-auto mb-3 text-muted-foreground/40" />
                     <p className="text-sm text-muted-foreground">
-                      {resolvedProfile.comments_count > 0
+                      {(resolvedProfile.comments_count ?? 0) > 0
                         ? "Comment activity is loading…"
                         : isOwnProfile
                         ? "Leave your first comment on any title page."

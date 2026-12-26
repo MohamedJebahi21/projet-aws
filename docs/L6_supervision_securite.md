@@ -24,15 +24,28 @@ python .\scripts\demo_l6_live.py logs
 
 ---
 
-## 2. Alarmes CloudWatch Déclenchables en Direct Pendant la Soutenance
+## 2. Alarmes CloudWatch Déclenchables en Direct & Notifications Email Amazon SNS
 
-Trois alarmes métriques CloudWatch sont configurées avec une période d'évaluation rapide de **60 secondes** (`evaluation_periods = 1`, `period = 60`). Au repos, les 3 alarmes sont à l'état **`OK` (Vert)** et **au moins deux alarmes sont déclenchées en direct (`OK` -> `ALARM`)** en moins d'une minute pendant la présentation :
+Trois alarmes métriques CloudWatch sont configurées avec une période d'évaluation rapide de **60 secondes** (`evaluation_periods = 1`, `period = 60`). Elles sont reliées à un topic **Amazon SNS** dédié (**`cinetrekker-dev-cloudwatch-alerts`**) sur les deux transitions d'état :
+* **`alarm_actions`** : Envoi immédiat d'un email d'alerte (`ALARM: ...`) à toute l'équipe dès détection d'une anomalie ou d'une surcharge (en parallèle du Scale-Out ASG).
+* **`ok_actions`** : Envoi automatique d'un email de rétablissement (`OK: ...`) dès que l'incident est résolu et que la métrique revient à la normale.
 
-| Alarme CloudWatch | Métrique & Seuil | Action Automatique | Protocole de Déclenchement en Direct (< 60 s) | Remise à l'État `OK` |
+**Abonnés Email SNS configurés dans Terraform (`var.alert_emails`)** :
+* `mohamed.jebahi21@gmail.com` (JEBAHI Mohamed)
+* `lamerimohamed870@gmail.com` (LAAMERI Mohamed)
+* `salmabenkahla40@gmail.com` (KAHLA Salma)
+* `arijchaibi51@gmail.com` (CHAIBI Arij)
+* `Mohidinemoha5@gmail.com` (KHARRAT Mouheddin)
+
+*(Note : lors du premier déploiement, chaque membre confirme une fois le lien reçu dans le mail `AWS Notification - Subscription Confirmation`).*
+
+Au repos, les 3 alarmes sont à l'état **`OK` (Vert)** et **au moins deux alarmes sont déclenchées en direct (`OK` -> `ALARM`)** en moins d'une minute pendant la présentation :
+
+| Alarme CloudWatch | Métrique & Seuil | Actions Automatiques (`ALARM` & `OK`) | Protocole de Déclenchement en Direct (< 60 s) | Remise à l'État `OK` |
 | :--- | :--- | :--- | :--- | :--- |
-| **`cinetrekker-dev-alarm-unhealthy-hosts`** | `AWS/ApplicationELB` — `UnHealthyHostCount >= 1` (Max / 60s) | Alerte opérateur immédiate sur défaillance cible `/health` | Exécuter `python .\scripts\demo_l6_live.py trigger_unhealthy` (altère le chemin de santé ALB vers `/erreur-panne-provoquee-404`). En ~45–60 s, l'alarme bascule en **`ALARM`**. | Exécuté automatiquement par le script (`python .\scripts\chaos_repair.py health_path` -> restaure `/health`). |
-| **`cinetrekker-dev-alarm-high-cpu`** | `AWS/EC2` — `CPUUtilization > 20 %` (Moyenne ASG / 60s, monitoring détaillé 1 min) | Déclenche la politique ASG `cinetrekker-dev-scale-out` (`+1` instance EC2) | Exécuter `python .\scripts\load_test.py --users 55 --duration 75` (au repos CPU ~1 %, sous charge Node.js mono-thread sur `t3.micro` 2 vCPUs le CPU monte à 30–48 %). En ~60 s, l'alarme passe en **`ALARM`** et lance une 3e instance EC2. | Retour automatique à **`OK`** ~60 s après la fin du tir de charge. |
-| **`cinetrekker-dev-alarm-high-traffic`** | `AWS/ApplicationELB` — `RequestCount > 250` req/min (Somme / 60s) | Déclenche la politique ASG `cinetrekker-dev-scale-out` (`+1` instance EC2) | Déclenchée simultanément lors du test de charge (`> 2 000` req/min sur l'ALB) en ~60 s. | Retour automatique à **`OK`** dès l'arrêt du générateur de charge. |
+| **`cinetrekker-dev-alarm-unhealthy-hosts`** | `AWS/ApplicationELB` — `UnHealthyHostCount >= 1` (Max / 60s) | Notification Email SNS (`ALARM` + retour `OK`) sur défaillance cible `/health` | Exécuter `python .\scripts\demo_l6_live.py trigger_unhealthy` (altère le chemin de santé ALB vers `/erreur-panne-provoquee-404`). En ~45–60 s, l'alarme bascule en **`ALARM`** et envoie le mail SNS. | Exécuté automatiquement par le script (`python .\scripts\chaos_repair.py health_path` -> restaure `/health` + envoie le mail `OK`). |
+| **`cinetrekker-dev-alarm-high-cpu`** | `AWS/EC2` — `CPUUtilization > 20 %` (Moyenne ASG / 60s, monitoring détaillé 1 min) | Politique ASG `cinetrekker-dev-scale-out` (`+1` instance EC2) **+ Email SNS** (`ALARM` & `OK`) | Exécuter `python .\scripts\load_test.py --users 55 --duration 75` (au repos CPU ~1 %, sous charge Node.js mono-thread sur `t3.micro` 2 vCPUs le CPU monte à 30–48 %). En ~60 s, l'alarme passe en **`ALARM`**, lance une 3e EC2 et notifie l'équipe par mail. | Retour automatique à **`OK`** ~60 s après la fin du tir de charge (+ mail `OK`). |
+| **`cinetrekker-dev-alarm-high-traffic`** | `AWS/ApplicationELB` — `RequestCount > 250` req/min (Somme / 60s) | Politique ASG `cinetrekker-dev-scale-out` (`+1` instance EC2) **+ Email SNS** (`ALARM` & `OK`) | Déclenchée simultanément lors du test de charge (`> 2 000` req/min sur l'ALB) en ~60 s. | Retour automatique à **`OK`** dès l'arrêt du générateur de charge (+ mail `OK`). |
 
 ---
 

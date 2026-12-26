@@ -33,6 +33,11 @@ output "cloudwatch_system_log_group" {
   value       = module.supervision.system_log_group_name
 }
 
+output "sns_alerts_topic_arn" {
+  description = "ARN du topic Amazon SNS pour les notifications email CloudWatch"
+  value       = module.supervision.sns_alerts_topic_arn
+}
+
 output "nat_public_ip" {
   description = "IP publique élastique (EIP) de la NAT Gateway"
   value       = module.reseau.nat_public_ip

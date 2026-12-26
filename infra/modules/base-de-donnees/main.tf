@@ -42,9 +42,9 @@ resource "aws_db_instance" "postgres" {
   storage_encrypted   = true
 
   # Sauvegardes automatisées (Livrable 5)
-  backup_retention_period   = 1
-  backup_window             = "03:00-04:00"
-  maintenance_window        = "Mon:04:30-Mon:05:30"
+  backup_retention_period    = 1
+  backup_window              = "03:00-04:00"
+  maintenance_window         = "Mon:04:30-Mon:05:30"
   auto_minor_version_upgrade = true
 
   # Décision d'architecture : Multi-AZ activé (Primary en us-east-1a + Standby synchrone en us-east-1b avec failover automatique)

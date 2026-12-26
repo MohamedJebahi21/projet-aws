@@ -297,7 +297,6 @@ export default function Following() {
       <SEO
         title={t("following.seoTitle", "Following - CineTrekker")}
         description={t("following.seoDescription", "Titles you are currently following")}
-        canonical="https://cinetrekker.vercel.app/following"
       />
       <div className="relative min-h-screen">
         {/* Cinematic Cover Banner */}

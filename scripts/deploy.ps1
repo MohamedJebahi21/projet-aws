@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Script de déploiement et de reconstruction complète en une commande.
 .DESCRIPTION
@@ -29,15 +29,16 @@ $AppTar = Join-Path $AppDir "cinetrekker.tar.gz"
 $DistDir = Join-Path $AppDir "dist"
 $ServerJs = Join-Path $AppDir "server.js"
 $PgDir = Join-Path $AppDir "node_modules\pg"
+$RedisDir = Join-Path $AppDir "node_modules\redis"
 
-$NeedBuild = (-not (Test-Path $AppTar)) -or (-not (Test-Path $PgDir)) -or ((Get-Item $ServerJs).LastWriteTime -gt (Get-Item $AppTar).LastWriteTime)
+$NeedBuild = (-not (Test-Path $AppTar)) -or (-not (Test-Path $PgDir)) -or (-not (Test-Path $RedisDir)) -or ((Get-Item $ServerJs).LastWriteTime -gt (Get-Item $AppTar).LastWriteTime)
 
 if ($NeedBuild) {
-    Write-Host "`n[1/4] Construction du package applicatif CineTrekker (SPA + Node.js + Driver RDS pg)..." -ForegroundColor Yellow
+    Write-Host "`n[1/4] Construction du package applicatif CineTrekker (SPA + Node.js + Drivers RDS pg & Redis)..." -ForegroundColor Yellow
     Push-Location $AppDir
     try {
-        if (-not (Test-Path "node_modules") -or -not (Test-Path "node_modules\pg")) {
-            Write-Host "Installation des dépendances npm (incluant pg)..." -ForegroundColor Cyan
+        if (-not (Test-Path "node_modules") -or -not (Test-Path "node_modules\pg") -or -not (Test-Path "node_modules\redis")) {
+            Write-Host "Installation des dépendances npm (incluant pg & redis)..." -ForegroundColor Cyan
             npm install
             if ($LASTEXITCODE -ne 0) { throw "Echec npm install" }
         }
@@ -55,7 +56,8 @@ if ($NeedBuild) {
             "node_modules/pg-pool", "node_modules/pg-protocol", "node_modules/pg-types",
             "node_modules/pgpass", "node_modules/postgres-array", "node_modules/postgres-bytea",
             "node_modules/postgres-date", "node_modules/postgres-interval",
-            "node_modules/split2", "node_modules/xtend"
+            "node_modules/split2", "node_modules/xtend",
+            "node_modules/redis", "node_modules/@redis"
         )
         if (Test-Path ".env") { $TarItems += ".env" }
         tar -czf cinetrekker.tar.gz @TarItems
@@ -100,6 +102,7 @@ try {
     Write-Host "`n[4/4] Verification de l'accessibilite du service..." -ForegroundColor Yellow
     $AlbUrl = (& $TfExe output -raw application_url 2>$null)
     $HealthUrl = (& $TfExe output -raw healthcheck_url 2>$null)
+    $SnsTopicArn = (& $TfExe output -raw sns_alerts_topic_arn 2>$null)
 
     $EndTime = Get-Date
     $Duration = $EndTime - $StartTime
@@ -112,7 +115,9 @@ try {
     Write-Host "Temps de reconstruction mesure : $Minutes min $Seconds s" -ForegroundColor Green
     Write-Host "URL Application Web            : $AlbUrl" -ForegroundColor Cyan
     Write-Host "Controle de Sante ALB          : $HealthUrl" -ForegroundColor Cyan
-    Write-Host "`nAttente de la montee des cibles ALB (~60s)..."
+    Write-Host "Topic SNS Alertes CloudWatch   : $SnsTopicArn" -ForegroundColor Cyan
+    Write-Host "`n[IMPORTANT SNS] Cliquez sur 'Confirm subscription' dans le mail AWS recu pour activer les alertes ALARM & OK !" -ForegroundColor Yellow
+    Write-Host "Attente de la montee des cibles ALB (~60s)..."
 
     # Journalisation automatique de la reconstruction
     $JournalFile = Join-Path $PSScriptRoot "..\docs\journal-destructions.md"

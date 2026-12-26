@@ -27,16 +27,16 @@ export function processAuthError(error: unknown): {
     candidate?.code?.toString() || candidate?.status?.toString();
   const errorMessage = candidate?.message?.toLowerCase() || "";
 
-  if (logContext.includes("Supabase environment is not configured")) {
+  if (logContext.includes("configuration is not configured")) {
     return {
       userMessage:
-        "Authentication is unavailable: missing Supabase configuration. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to .env.local and restart the app.",
+        "Authentication is currently unavailable. Please verify backend service configuration.",
       shouldLog: false,
       logContext,
     };
   }
 
-  // Handle common Supabase errors
+  // Handle standard auth errors
   if (errorMessage.includes("invalid login credentials")) {
     return {
       userMessage: "Invalid email or password. Please try again.",

@@ -29,7 +29,7 @@ function init(): void {
   }
 
   // Also attempt a permissive `default` policy so that third-party code
-  // (e.g. Vercel analytics, CAPTCHA widgets) that passes plain strings to
+  // (e.g. analytics, widgets) that passes plain strings to
   // trusted-type sinks continues to work without errors. Extensions or the
   // runtime may have already created a `default` policy (possibly without all
   // three handlers), so swallow duplicate-creation errors here.

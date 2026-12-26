@@ -125,15 +125,18 @@ function ContinueWatchingCard({
       <CardContent className="p-0">
         <div className="flex h-full flex-col">
           <div className="relative aspect-[3/2] w-full shrink-0 overflow-hidden bg-muted/40">
-            <Image
-              src={display.posterPath ? `https://image.tmdb.org/t/p/w500${display.posterPath}` : ""}
-              alt={display.title}
-              width={500}
-              height={750}
-              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.035]"
-              loading="lazy"
-              showSkeleton
-            />
+            {display.posterPath ? (
+              <img
+                src={`https://image.tmdb.org/t/p/w500${display.posterPath}`}
+                alt={display.title}
+                className="h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-[1.035]"
+                loading="lazy"
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center bg-muted/30 text-xs text-muted-foreground p-2 text-center">
+                {display.title}
+              </div>
+            )}
             <div className="absolute inset-0 bg-gradient-to-t from-card/90 via-transparent to-transparent" />
             {display.progressPercent != null ? (
               <span className="absolute bottom-3 right-3 rounded-full border border-white/15 bg-black/60 px-2 py-1 text-xs font-bold tabular-nums text-white backdrop-blur-md">

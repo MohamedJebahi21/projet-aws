@@ -1,9 +1,27 @@
 # ========================================================
 # MODULE SUPERVISION (LIVRABLE L6)
 # - Journalisation centralisée CloudWatch Logs (Applicatifs + Système)
+# - Notifications Email temps réel via Amazon SNS (ALARM + retour OK)
 # - Alarmes CloudWatch déclenchables en direct pendant la présentation
 # - Tableau de bord unifié (Métriques Infra/RDS + Journaux en direct)
 # ========================================================
+
+# 0. Topic Amazon SNS & Abonnements Email de l'Équipe (Alertes CloudWatch ALARM + OK)
+resource "aws_sns_topic" "alerts" {
+  name         = "${var.prefix}-cloudwatch-alerts"
+  display_name = "CineTrekker AWS CloudWatch Alerts"
+
+  tags = merge(var.tags, {
+    Name = "${var.prefix}-cloudwatch-alerts"
+  })
+}
+
+resource "aws_sns_topic_subscription" "email_alerts" {
+  for_each  = toset(var.alert_emails)
+  topic_arn = aws_sns_topic.alerts.arn
+  protocol  = "email"
+  endpoint  = each.value
+}
 
 # 1a. Groupe de Logs CloudWatch — Journaux Applicatifs Node.js (/var/log/cinetrekker/app.log)
 resource "aws_cloudwatch_log_group" "app_logs" {
@@ -46,6 +64,9 @@ resource "aws_cloudwatch_metric_alarm" "unhealthy_targets" {
     LoadBalancer = var.alb_arn_suffix
   }
 
+  alarm_actions = [aws_sns_topic.alerts.arn]
+  ok_actions    = [aws_sns_topic.alerts.arn]
+
   tags = merge(var.tags, {
     Name = "${var.prefix}-alarm-unhealthy-hosts"
   })
@@ -69,7 +90,8 @@ resource "aws_cloudwatch_metric_alarm" "high_cpu" {
     AutoScalingGroupName = var.asg_name
   }
 
-  alarm_actions = var.scale_out_policy_arn != "" ? [var.scale_out_policy_arn] : []
+  alarm_actions = compact([var.scale_out_policy_arn, aws_sns_topic.alerts.arn])
+  ok_actions    = [aws_sns_topic.alerts.arn]
 
   tags = merge(var.tags, {
     Name = "${var.prefix}-alarm-high-cpu"
@@ -94,7 +116,8 @@ resource "aws_cloudwatch_metric_alarm" "high_traffic" {
     LoadBalancer = var.alb_arn_suffix
   }
 
-  alarm_actions = var.scale_out_policy_arn != "" ? [var.scale_out_policy_arn] : []
+  alarm_actions = compact([var.scale_out_policy_arn, aws_sns_topic.alerts.arn])
+  ok_actions    = [aws_sns_topic.alerts.arn]
 
   tags = merge(var.tags, {
     Name = "${var.prefix}-alarm-high-traffic"
