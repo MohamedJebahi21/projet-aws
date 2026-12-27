@@ -72,18 +72,18 @@ resource "aws_cloudwatch_metric_alarm" "unhealthy_targets" {
   })
 }
 
-# 3. Alarme 2 (Déclenchable en direct #2) : Utilisation CPU Élevée sur l'ASG (> 20%)
-# Adaptée aux instances t3.micro (2 vCPUs, Node.js mono-thread = 50% max, repos ~1%)
+# 3. Alarme 2 (Déclenchable en direct #2) : Utilisation CPU Élevée sur l'ASG (> 25% sur 2 min consécutives)
+# evaluation_periods = 2 ignore le pic bref d'installation au démarrage EC2 (~40s) et ne se déclenche que sous vrai test de charge
 resource "aws_cloudwatch_metric_alarm" "high_cpu" {
   alarm_name          = "${var.prefix}-alarm-high-cpu"
   comparison_operator = "GreaterThanThreshold"
-  evaluation_periods  = 1
+  evaluation_periods  = 2
   metric_name         = "CPUUtilization"
   namespace           = "AWS/EC2"
   period              = 60
   statistic           = "Average"
-  threshold           = 20
-  alarm_description   = "Alerte L6 : La charge CPU moyenne de l'ASG depasse 20% (declenche Scale-Out)"
+  threshold           = 25
+  alarm_description   = "Alerte L6 : La charge CPU moyenne de l'ASG depasse 25% pendant 2 min consecutives (declenche Scale-Out)"
   treat_missing_data  = "notBreaching"
 
   dimensions = {

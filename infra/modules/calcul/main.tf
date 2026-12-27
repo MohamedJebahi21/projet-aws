@@ -109,8 +109,7 @@ resource "aws_launch_template" "app" {
 
               echo "=== Demarrage de l'initialisation de l'instance ==="
 
-              # 1. Mise a jour et installation de Node.js + Redis + rsyslog + tar + gzip + agent CloudWatch
-              dnf update -y
+              # 1. Installation directe des paquets sur AMI AL2023 recente (sans 'dnf update -y' pour eviter tout pic CPU inutile au boot)
               dnf install -y nodejs redis6 amazon-cloudwatch-agent tar gzip rsyslog || dnf install -y nodejs redis amazon-cloudwatch-agent tar gzip rsyslog
               systemctl enable --now rsyslog || true
               systemctl enable --now redis6 || systemctl enable --now redis || true

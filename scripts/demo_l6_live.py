@@ -220,7 +220,7 @@ def main():
     elif args.action == "trigger_unhealthy":
         trigger_alarm_unhealthy_live(auto_repair=True)
     elif args.action == "trigger_load":
-        subprocess.run([sys.executable, os.path.join(root_dir, "scripts", "load_test.py"), "--users", "55", "--duration", "75"], check=True)
+        subprocess.run([sys.executable, os.path.join(root_dir, "scripts", "load_test.py"), "--users", "55", "--duration", "120"], check=True)
         show_alarms_status()
     elif args.action == "sgs":
         show_security_groups_matrix()
@@ -252,7 +252,7 @@ def main():
                 if sub in ("", "1"):
                     trigger_alarm_unhealthy_live(auto_repair=True)
                 if sub in ("", "2"):
-                    subprocess.run([sys.executable, os.path.join(root_dir, "scripts", "load_test.py"), "--users", "55", "--duration", "75"])
+                    subprocess.run([sys.executable, os.path.join(root_dir, "scripts", "load_test.py"), "--users", "55", "--duration", "120"])
                     show_alarms_status()
             elif choice == "3":
                 show_security_groups_matrix()

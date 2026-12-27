@@ -33,8 +33,8 @@ echo   Choisissez le scenario de test :
 echo ================================================================
 echo.
 echo   [1] DEMO PROFESSEUR : FORCAGE AUTO-SCALING (Recommande)
-echo       - 60 workers continus pendant 75 secondes
-echo       - Sature la cible ALB (50 req/min) et force le scale-out
+echo       - 60 workers continus pendant 120 secondes
+echo       - Sature la cible ALB et le CPU (>25%% sur 2 min) et force le scale-out
 echo       - Affiche l'apparition des nouvelles instances en direct
 echo.
 echo   [2] CHARGE NOMINALE : 20 workers, 30 secondes (Verification)
@@ -52,7 +52,7 @@ goto FORCAGE_SCALING
 
 :FORCAGE_SCALING
 set "USERS=60"
-set "DURATION=75"
+set "DURATION=120"
 goto RUN
 
 :NOMINAL

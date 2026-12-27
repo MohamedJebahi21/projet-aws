@@ -265,8 +265,8 @@ def run_load_test(base_url, concurrent_users, duration_seconds):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Test de charge et Auto Scaling CineTrekker AWS 3-tiers")
     parser.add_argument("--url", default="auto", help="URL cible (par défaut : détection automatique de l'ALB)")
-    parser.add_argument("--users", type=int, default=40, help="Nombre d'utilisateurs simultanés (ex: 40, 60)")
-    parser.add_argument("--duration", type=int, default=75, help="Durée du test en secondes (défaut: 75)")
+    parser.add_argument("--users", type=int, default=55, help="Nombre d'utilisateurs simultanés (ex: 40, 60)")
+    parser.add_argument("--duration", type=int, default=120, help="Durée du test en secondes (défaut: 120)")
     parser.add_argument("--asg", default="auto", help="Nom de l'Auto Scaling Group (auto par défaut)")
     args = parser.parse_args()
 
